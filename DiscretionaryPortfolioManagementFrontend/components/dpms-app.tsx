@@ -133,6 +133,7 @@ export function DpmsApp() {
   const [authPassword, setAuthPassword] = useState("")
   const [signupName, setSignupName] = useState("")
   const [authError, setAuthError] = useState("")
+  const [authNotice, setAuthNotice] = useState("")
   const [search, setSearch] = useState("")
   const [dialog, setDialog] = useState<"create" | "operation" | "detail" | "edit" | null>(null)
   const [selectedOperation, setSelectedOperation] = useState<{ path: string; method: string; body?: Record<string, unknown>; label: string; bulk?: boolean } | null>(null)
@@ -227,10 +228,19 @@ export function DpmsApp() {
       const record = data && typeof data === "object" ? data : {}
       const bearer = (record as Record<string, unknown>).token
       if (typeof bearer !== "string" || !bearer) {
-        setAuthError(authMode === "signup" ? "Account created. Please sign in with your new account." : "Login response did not include a bearer token.")
-        if (authMode === "signup") setAuthMode("login")
+        if (authMode === "signup") {
+          setAuthError("")
+          setAuthNotice("Account created. Enter your email and password to sign in.")
+          setAuthEmail("")
+          setAuthPassword("")
+          setSignupName("")
+          setAuthMode("login")
+        } else {
+          setAuthError("Login response did not include a bearer token.")
+        }
         return
       }
+      setAuthNotice("")
       const resolvedName = String((record as Record<string, unknown>).name || signupName || authEmail.split("@")[0])
       setToken(bearer)
       setUserName(resolvedName)
@@ -327,7 +337,7 @@ export function DpmsApp() {
     mutation.mutate({ path: `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalancelines`, method: "POST", body, multipart: true })
   }
 
-  if (authMode) return <AuthScreen authMode={authMode} setAuthMode={setAuthMode} authEmail={authEmail} setAuthEmail={setAuthEmail} authPassword={authPassword} setAuthPassword={setAuthPassword} signupName={signupName} setSignupName={setSignupName} error={authError} pending={authMutation.isPending} onPreview={enterPreview} onSubmit={() => { setAuthError(""); if (!authEmail || !authPassword || (authMode === "signup" && !signupName)) { setAuthError("Complete all required fields."); return } authMutation.mutate() }} />
+  if (authMode) return <AuthScreen authMode={authMode} setAuthMode={(mode) => { setAuthError(""); setAuthNotice(""); setAuthMode(mode) }} authEmail={authEmail} setAuthEmail={setAuthEmail} authPassword={authPassword} setAuthPassword={setAuthPassword} signupName={signupName} setSignupName={setSignupName} error={authError} notice={authNotice} pending={authMutation.isPending} onPreview={enterPreview} onSubmit={() => { setAuthError(""); setAuthNotice(""); if (!authEmail || !authPassword || (authMode === "signup" && !signupName)) { setAuthError("Complete all required fields."); return } authMutation.mutate() }} />
 
   return (
     <div className="app-frame">
@@ -373,8 +383,8 @@ export function DpmsApp() {
   )
 }
 
-function AuthScreen(props: { authMode: "login" | "signup"; setAuthMode: (mode: "login" | "signup") => void; authEmail: string; setAuthEmail: (value: string) => void; authPassword: string; setAuthPassword: (value: string) => void; signupName: string; setSignupName: (value: string) => void; error: string; pending: boolean; onPreview: () => void; onSubmit: () => void }) {
-  return <main className="auth-screen"><div className="auth-brand"><div className="brand-mark"><Landmark size={19} /></div><div><div className="brand-name">SALAAM<span>.</span></div><div className="brand-subtitle">INVESTMENT MANAGEMENT</div></div></div><div className="auth-layout"><section className="auth-intro"><div className="eyebrow">PORTFOLIO OPERATIONS PLATFORM</div><h1>Clarity in every<br />investment decision.</h1><p>A dedicated workspace for investment operations, portfolio accounting and client stewardship.</p><div className="auth-proof"><div><ShieldCheck size={17} />Institutional-grade operations</div><div><Activity size={17} />Live data from your API</div></div></section><form className="auth-card" onSubmit={(event) => { event.preventDefault(); props.onSubmit() }}><div className="auth-card-heading"><span className="eyebrow">SECURE ACCESS</span><h2>{props.authMode === "login" ? "Welcome back" : "Create your account"}</h2><p>{props.authMode === "login" ? "Sign in to your operations workspace." : "Register with the connected service."}</p></div>{props.authMode === "signup" && <label className="field-label">Full name<input autoComplete="name" value={props.signupName} onChange={(event) => props.setSignupName(event.target.value)} placeholder="Jane Doe" /></label>}<label className="field-label">Work email<input type="email" autoComplete="email" value={props.authEmail} onChange={(event) => props.setAuthEmail(event.target.value)} placeholder="name@company.com" required /></label><label className="field-label">Password<input type="password" autoComplete={props.authMode === "login" ? "current-password" : "new-password"} value={props.authPassword} onChange={(event) => props.setAuthPassword(event.target.value)} placeholder="Enter password" required /></label>{props.error && <ErrorNotice message={props.error} />}{!props.error.startsWith("Account created") && <button className="primary-button auth-submit" type="submit" disabled={props.pending}>{props.pending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}{props.pending ? "Please wait" : props.authMode === "login" ? "Sign in" : "Create account"}</button>}<div className="auth-switch">{props.authMode === "login" ? "New to the platform?" : "Already registered?"}<button type="button" onClick={() => props.setAuthMode(props.authMode === "login" ? "signup" : "login")}>{props.authMode === "login" ? "Create account" : "Sign in"}</button></div><button className="secondary-button auth-preview-button" type="button" onClick={props.onPreview}>Browse screens in preview</button><p className="auth-preview-copy">No API URL or sign-in needed to explore the read-only interface.</p></form></div><footer className="auth-footer">© 2026 Salaam Investment Management <span>·</span> Authorized users only</footer></main>
+function AuthScreen(props: { authMode: "login" | "signup"; setAuthMode: (mode: "login" | "signup") => void; authEmail: string; setAuthEmail: (value: string) => void; authPassword: string; setAuthPassword: (value: string) => void; signupName: string; setSignupName: (value: string) => void; error: string; notice: string; pending: boolean; onPreview: () => void; onSubmit: () => void }) {
+  return <main className="auth-screen"><div className="auth-brand"><div className="brand-mark"><Landmark size={19} /></div><div><div className="brand-name">SALAAM<span>.</span></div><div className="brand-subtitle">INVESTMENT MANAGEMENT</div></div></div><div className="auth-layout"><section className="auth-intro"><div className="eyebrow">PORTFOLIO OPERATIONS PLATFORM</div><h1>Clarity in every<br />investment decision.</h1><p>A dedicated workspace for investment operations, portfolio accounting and client stewardship.</p><div className="auth-proof"><div><ShieldCheck size={17} />Institutional-grade operations</div><div><Activity size={17} />Live data from your API</div></div></section><form className="auth-card" onSubmit={(event) => { event.preventDefault(); props.onSubmit() }}><div className="auth-card-heading"><span className="eyebrow">SECURE ACCESS</span><h2>{props.authMode === "login" ? "Welcome back" : "Create your account"}</h2><p>{props.authMode === "login" ? "Sign in to your operations workspace." : "Register with the connected service."}</p></div>{props.authMode === "signup" && <label className="field-label">Full name<input autoComplete="name" value={props.signupName} onChange={(event) => props.setSignupName(event.target.value)} placeholder="Jane Doe" /></label>}<label className="field-label">Work email<input type="email" autoComplete="email" value={props.authEmail} onChange={(event) => props.setAuthEmail(event.target.value)} placeholder="name@company.com" required /></label><label className="field-label">Password<input type="password" autoComplete={props.authMode === "login" ? "current-password" : "new-password"} value={props.authPassword} onChange={(event) => props.setAuthPassword(event.target.value)} placeholder="Enter password" required /></label>{props.notice && <div className="notice-banner" role="status"><div className="notice-icon"><CheckCircle2 size={18} /></div><div><strong>{props.notice}</strong></div></div>}{props.error && <ErrorNotice message={props.error} />}<button className="primary-button auth-submit" type="submit" disabled={props.pending}>{props.pending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}{props.pending ? "Please wait" : props.authMode === "login" ? "Sign in" : "Create account"}</button><div className="auth-switch">{props.authMode === "login" ? "New to the platform?" : "Already registered?"}<button type="button" onClick={() => props.setAuthMode(props.authMode === "login" ? "signup" : "login")}>{props.authMode === "login" ? "Create account" : "Sign in"}</button></div><button className="secondary-button auth-preview-button" type="button" onClick={props.onPreview}>Browse screens in preview</button><p className="auth-preview-copy">No API URL or sign-in needed to explore the read-only interface.</p></form></div><footer className="auth-footer">© 2026 Salaam Investment Management <span>·</span> Authorized users only</footer></main>
 }
 
 function Dashboard({ apiConnected, previewMode, queries, loading, error, onNavigate, onRefresh, onOperation }: { apiConnected: boolean; previewMode: boolean; queries: (unknown[] | null)[]; loading: boolean; error: Error | null; onNavigate: (id: string) => void; onRefresh: () => void; onOperation: (operation: typeof operationFor.accruals[number]) => void }) {
