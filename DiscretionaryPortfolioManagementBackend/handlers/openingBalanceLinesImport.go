@@ -1,0 +1,227 @@
+package handlers
+
+import (
+	"bytes"
+	"encoding/csv"
+	"fmt"
+	"strings"
+	"time"
+
+	"DiscretionaryPortfolioManagementBackend/initializers"
+	"DiscretionaryPortfolioManagementBackend/models"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+)
+
+const openingBalanceLinesSheetName = "Opening Balance Lines"
+
+var openingBalanceLinesTemplateHeaders = []string{
+	"account_code", "holding_id", "currency", "debit", "credit", "description",
+}
+
+// DownloadOpeningBalanceLinesTemplateHandler returns a fillable .csv template
+// for cutting over a portfolio's opening trial balance — one row per debit
+// or credit leg, optionally tagged with a holding (e.g. a fixed deposit
+// number) — used to record things like profit already earned on holdings
+// (not yet received) and the portfolio's custody cash balance as of the
+// cutover date.
+// @Summary      Download opening balance lines template
+// @Description  Returns a fillable .csv template for importing a portfolio's opening trial-balance lines (holdings profit, cash balance, payables, etc.)
+// @Tags         opening-balances
+// @Produce      text/csv
+// @Security     ApiKeyAuth
+// @Success      200  {file}  file
+// @Router       /api/openingbalancelines/template [get]
+func DownloadOpeningBalanceLinesTemplateHandler(c *gin.Context) {
+	var buf bytes.Buffer
+	writer := csv.NewWriter(&buf)
+
+	_ = writer.Write(openingBalanceLinesTemplateHeaders)
+	example := [][]string{
+		{"1220", "FD-R-01", "USD", "132216.43", "", "Wakala deposit"},
+		{"1310", "FD-R-01", "USD", "327.79", "", "Profit earned on deposits not yet received"},
+		{"1140", "", "USD", "10710.53", "", "Bank balance"},
+		{"2310", "", "USD", "", "10453.08", "Payables"},
+		{"2140", "", "USD", "", "5000000.00", "Initial investment"},
+	}
+	for _, row := range example {
+		_ = writer.Write(row)
+	}
+	writer.Flush()
+
+	c.Header("Content-Disposition", `attachment; filename="opening_balance_lines_template.csv"`)
+	c.Data(200, "text/csv", buf.Bytes())
+}
+
+// UploadOpeningBalanceLinesHandler posts a portfolio's opening trial-balance
+// lines (e.g. profit already earned on holdings not yet received, custody
+// cash balance, payables) as a single cutover journal entry. Every row is
+// one debit or credit leg against a chart-of-accounts code; the whole file
+// must balance (total debits == total credits) or nothing is posted.
+// @Summary      Upload opening balance lines
+// @Description  Posts a portfolio's opening trial-balance lines (profit earned on holdings, cash balance, etc.) as a single balanced cutover journal entry
+// @Tags         opening-balances
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Portfolio ID"
+// @Param        file  formData  file    true  "Opening balance lines .csv or .xlsx file"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/portfolios/{id}/openingbalancelines [post]
+func UploadOpeningBalanceLinesHandler(c *gin.Context) {
+	portfolioID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid portfolio id"})
+		return
+	}
+
+	var portfolio models.Portfolio
+	initializers.DB.First(&portfolio, "id = ?", portfolioID)
+	if portfolio.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Portfolio not found"})
+		return
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Missing file upload (expected form field 'file')"})
+		return
+	}
+
+	rows, err := readRowsFromUpload(fileHeader, openingBalanceLinesSheetName)
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
+	importBatch := models.OpeningBalanceImport{
+		PortfolioID: portfolioID,
+		FileName:    fileHeader.Filename,
+	}
+	if err := initializers.DB.Create(&importBatch).Error; err != nil {
+		c.JSON(500, gin.H{"error": "Failed to create import batch: " + err.Error()})
+		return
+	}
+
+	var lines []journalLineInput
+	var errorMessages []string
+	rowCount := 0
+
+	for i, row := range rows {
+		rowNum := i + 1
+		if rowNum == 1 {
+			continue // header
+		}
+		if isBlankRow(row) {
+			continue
+		}
+		rowCount++
+
+		line, err := parseOpeningBalanceLineRow(row)
+		if err != nil {
+			errorMessages = append(errorMessages, fmt.Sprintf("row %d: %s", rowNum, err.Error()))
+			continue
+		}
+		lines = append(lines, *line)
+	}
+
+	if len(errorMessages) > 0 {
+		importBatch.RowCount = rowCount
+		importBatch.FailureCount = len(errorMessages)
+		importBatch.Errors = strings.Join(errorMessages, "\n")
+		initializers.DB.Save(&importBatch)
+		c.JSON(400, gin.H{"error": "Fix the following rows and re-upload; nothing was posted", "errors": errorMessages})
+		return
+	}
+
+	if len(lines) == 0 {
+		c.JSON(400, gin.H{"error": "No data rows found in the uploaded file"})
+		return
+	}
+
+	entry, err := postJournalEntry(
+		time.Now(),
+		fmt.Sprintf("Opening balance cutover for portfolio %s", portfolio.PortfolioCode),
+		"OPENING_BALANCE",
+		&importBatch.ID,
+		&portfolioID,
+		"",
+		lines,
+	)
+	if err != nil {
+		importBatch.RowCount = rowCount
+		importBatch.FailureCount = rowCount
+		importBatch.Errors = err.Error()
+		initializers.DB.Save(&importBatch)
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
+	importBatch.RowCount = rowCount
+	importBatch.SuccessCount = rowCount
+	initializers.DB.Save(&importBatch)
+
+	c.JSON(201, gin.H{
+		"message":       "Opening balance lines posted successfully",
+		"import":        importBatch,
+		"journal_entry": entry,
+	})
+}
+
+func parseOpeningBalanceLineRow(row []string) (*journalLineInput, error) {
+	accountCode := cellAt(row, 0)
+	holdingID := cellAt(row, 1)
+	currency := cellAt(row, 2)
+	debitStr := cellAt(row, 3)
+	creditStr := cellAt(row, 4)
+	description := cellAt(row, 5)
+
+	if accountCode == "" {
+		return nil, fmt.Errorf("account_code is required")
+	}
+
+	debit := decimal.Zero
+	if debitStr != "" {
+		parsed, err := decimal.NewFromString(debitStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid debit '%s'", debitStr)
+		}
+		debit = parsed
+	}
+
+	credit := decimal.Zero
+	if creditStr != "" {
+		parsed, err := decimal.NewFromString(creditStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid credit '%s'", creditStr)
+		}
+		credit = parsed
+	}
+
+	if debit.IsZero() && credit.IsZero() {
+		return nil, fmt.Errorf("either debit or credit must be set")
+	}
+	if !debit.IsZero() && !credit.IsZero() {
+		return nil, fmt.Errorf("only one of debit or credit may be set per row")
+	}
+
+	if description == "" {
+		description = "Opening balance cutover"
+	}
+	if holdingID != "" {
+		description = fmt.Sprintf("%s — %s", description, holdingID)
+	}
+
+	return &journalLineInput{
+		AccountCode: accountCode,
+		Description: description,
+		Debit:       debit,
+		Credit:      credit,
+		Currency:    currency,
+	}, nil
+}

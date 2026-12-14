@@ -1,0 +1,64 @@
+name: Deploy Production Environment
+
+on:
+  push:
+    branches: [main]
+
+env:
+  DOCKERHUB_NAMESPACE: muasya1
+  BACKEND_IMAGE: muasya1/dpm-backend
+  FRONTEND_IMAGE: muasya1/dpm-frontend
+  IMAGE_TAG: prod
+  BACKEND_URL: http://172.17.0.100:8082
+  DEPLOY_DIR: /home/srv/apps/dpm-prod
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, dpm]
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: DiscretionaryPortfolioManagementBackend/go.mod
+
+      - name: Build & test backend
+        working-directory: DiscretionaryPortfolioManagementBackend
+        run: |
+          go build ./...
+          go test ./...
+
+      - name: Build backend image
+        working-directory: DiscretionaryPortfolioManagementBackend
+        run: |
+          docker build \
+            -t ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }} \
+            -t ${{ env.BACKEND_IMAGE }}:prod-${{ github.sha }} \
+            .
+
+      - name: Build frontend image
+        working-directory: DiscretionaryPortfolioManagementFrontend
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_API_BASE_URL=${{ env.BACKEND_URL }} \
+            -t ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }} \
+            -t ${{ env.FRONTEND_IMAGE }}:prod-${{ github.sha }} \
+            .
+
+      - name: Push images to Docker Hub
+        run: |
+          docker push ${{ env.BACKEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          docker push ${{ env.BACKEND_IMAGE }}:prod-${{ github.sha }}
+          docker push ${{ env.FRONTEND_IMAGE }}:${{ env.IMAGE_TAG }}
+          docker push ${{ env.FRONTEND_IMAGE }}:prod-${{ github.sha }}
+
+      - name: Deploy prod stack
+        run: |
+          set -e
+          mkdir -p ${{ env.DEPLOY_DIR }}
+          cp deploy/docker-compose.prod.yml ${{ env.DEPLOY_DIR }}/docker-compose.yml
+          cd ${{ env.DEPLOY_DIR }}
+          docker compose --env-file .env pull
+          docker compose --env-file .env up -d --remove-orphans
+          docker image prune -f

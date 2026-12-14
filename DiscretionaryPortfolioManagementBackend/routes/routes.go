@@ -25,18 +25,37 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.PUT("/updateportfolio/:id", handlers.UpdatePortfolioHandler)
 
 	incoming.POST("/createfixeddeposit", handlers.CreateFixedDepositHandler)
+	incoming.GET("/getfixeddeposits", handlers.GetFixedDepositsHandler)
+	incoming.GET("/getfixeddeposit/:id", handlers.GetFixedDepositHandler)
 	incoming.POST("/createbank", handlers.CreateBankHandler)
 	incoming.GET("/getbanks", handlers.GetBanksHandler)
+	incoming.PUT("/updatebank/:id", handlers.UpdateBankHandler)
 
 	incoming.POST("/createchartofaccount", handlers.CreateChartOfAccountHandler)
 	incoming.GET("/getchartofaccounts", handlers.GetChartOfAccountsHandler)
 
 	incoming.POST("/fixeddeposits/:id/accrue", handlers.RunAccrualHandler)
+	incoming.GET("/fixeddeposits/:id/accruals", handlers.GetFixedDepositAccrualsHandler)
+	incoming.GET("/accruals", handlers.GetAllAccrualsHandler)
 	incoming.POST("/accruals/run", handlers.RunAccrualsForAllHandler)
 	incoming.POST("/fixeddeposits/:id/payout", handlers.RunPayoutHandler)
 	incoming.POST("/payouts/run", handlers.RunPayoutsForAllHandler)
+	incoming.POST("/fixeddeposits/:id/profit/receive", handlers.ReceiveProfitHandler)
 
 	incoming.GET("/openingbalances/template", handlers.DownloadOpeningBalanceTemplateHandler)
 	incoming.POST("/portfolios/:id/openingbalances", handlers.UploadOpeningBalancesHandler)
+	incoming.GET("/openingbalancelines/template", handlers.DownloadOpeningBalanceLinesTemplateHandler)
+	incoming.POST("/portfolios/:id/openingbalancelines", handlers.UploadOpeningBalanceLinesHandler)
 
+	incoming.GET("/journalentries", handlers.GetJournalEntriesHandler)
+	incoming.GET("/journalentries/:id", handlers.GetJournalEntryHandler)
+	incoming.GET("/journallines", handlers.GetJournalLinesHandler)
+
+	incoming.POST("/portfolios/:id/charges", handlers.CreatePortfolioChargeHandler)
+	incoming.GET("/portfolios/:id/charges", handlers.GetPortfolioChargesHandler)
+	incoming.GET("/charges/:id", handlers.GetPortfolioChargeHandler)
+	incoming.PUT("/charges/:id", handlers.UpdatePortfolioChargeHandler)
+	incoming.DELETE("/charges/:id", handlers.DeletePortfolioChargeHandler)
+
+	incoming.POST("/admin/clear-accounting", handlers.ClearAccountingDataHandler)
 }

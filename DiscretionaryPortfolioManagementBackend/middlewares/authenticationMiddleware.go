@@ -3,8 +3,6 @@ package middlewares
 import (
 	"DiscretionaryPortfolioManagementBackend/initializers"
 	"DiscretionaryPortfolioManagementBackend/models"
-	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"time"
@@ -39,35 +37,43 @@ func AuthenticationMiddleware(c *gin.Context) {
 		return []byte(os.Getenv("SECRET_KEY")), nil
 	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
 	if err != nil {
-		log.Fatal(err)
-	}
-
-	if claims, ok := token.Claims.(jwt.MapClaims); ok {
-		// Check the expiration date of the cookie
-		if float64(time.Now().Unix()) > claims["exp"].(float64) {
-			c.JSON(401, gin.H{
-				"error": "Token expired",
-			})
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		// find the user with the token sub
-		var user models.User
-		initializers.DB.First(&user, claims["sub"])
-		if user.ID ==0{
-			c.AbortWithStatus(http.StatusUnauthorized)
-			return
-		}
-		// Attach to the request
-		c.Set("user", user)
-		// Continue
-		c.Next()
-		
-	} else {
-		fmt.Println(err)
+		c.JSON(401, gin.H{
+			"error": "Invalid or malformed token",
+		})
 		c.AbortWithStatus(http.StatusUnauthorized)
+		return
 	}
 
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		c.JSON(401, gin.H{
+			"error": "Invalid token claims",
+		})
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
 
-	
+	expiry, ok := claims["exp"].(float64)
+	if !ok || float64(time.Now().Unix()) > expiry {
+		c.JSON(401, gin.H{
+			"error": "Token expired",
+		})
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+
+	// find the user with the token sub
+	var user models.User
+	initializers.DB.First(&user, claims["sub"])
+	if user.ID == 0 {
+		c.JSON(401, gin.H{
+			"error": "Unauthorized",
+		})
+		c.AbortWithStatus(http.StatusUnauthorized)
+		return
+	}
+	// Attach to the request
+	c.Set("user", user)
+	// Continue
+	c.Next()
 }

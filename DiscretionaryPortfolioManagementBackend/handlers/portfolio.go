@@ -9,8 +9,22 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
+// CreatePortfolioHandler creates a new portfolio for a client.
+// @Summary      Create portfolio
+// @Description  Creates a new portfolio under a client, with an optional client/SIBK profit-split
+// @Tags         portfolios
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        body  body      object{client_id=string,custodian_bank_id=string,portfolio_code=string,name=string,base_currency=string,inception_date=string,valuation_frequency=string,accounting_basis=string,client_share_percentage=string,sibk_share_percentage=string}  true  "Portfolio details"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/createportfolio [post]
 func CreatePortfolioHandler(c *gin.Context) {
 	var body struct {
 		ClientID           string `json:"client_id"`
@@ -21,6 +35,10 @@ func CreatePortfolioHandler(c *gin.Context) {
 		InceptionDate      string `json:"inception_date"`
 		ValuationFrequency string `json:"valuation_frequency"`
 		AccountingBasis    string `json:"accounting_basis"`
+		// Default profit-split percentages (0-100, must sum to 100) for fixed
+		// deposits under this portfolio. Default to 100/0 when omitted.
+		ClientSharePercentage string `json:"client_share_percentage"`
+		SIBKSharePercentage   string `json:"sibk_share_percentage"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -96,6 +114,25 @@ func CreatePortfolioHandler(c *gin.Context) {
 		portfolio.AccountingBasis = body.AccountingBasis
 	}
 
+	if body.ClientSharePercentage != "" || body.SIBKSharePercentage != "" {
+		clientShare, err := decimal.NewFromString(body.ClientSharePercentage)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid client_share_percentage"})
+			return
+		}
+		sibkShare, err := decimal.NewFromString(body.SIBKSharePercentage)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid sibk_share_percentage"})
+			return
+		}
+		if !clientShare.Add(sibkShare).Equal(decimal.NewFromInt(100)) {
+			c.JSON(400, gin.H{"error": "client_share_percentage and sibk_share_percentage must sum to 100"})
+			return
+		}
+		portfolio.ClientSharePercentage = clientShare
+		portfolio.SIBKSharePercentage = sibkShare
+	}
+
 	result := initializers.DB.Create(&portfolio)
 	if result.Error != nil {
 		c.JSON(500, gin.H{
@@ -110,6 +147,20 @@ func CreatePortfolioHandler(c *gin.Context) {
 	})
 }
 
+// UpdatePortfolioHandler updates an existing portfolio.
+// @Summary      Update portfolio
+// @Description  Updates one or more fields on an existing portfolio, including its client/SIBK profit-split
+// @Tags         portfolios
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Portfolio ID"
+// @Param        body  body      object{name=string,custodian_bank_id=string,base_currency=string,valuation_frequency=string,accounting_basis=string,status=string,client_share_percentage=string,sibk_share_percentage=string}  true  "Fields to update"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/updateportfolio/{id} [put]
 func UpdatePortfolioHandler(c *gin.Context) {
 	portfolioID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -135,6 +186,8 @@ func UpdatePortfolioHandler(c *gin.Context) {
 		ValuationFrequency string `json:"valuation_frequency"`
 		AccountingBasis    string `json:"accounting_basis"`
 		Status             string `json:"status"`
+		ClientSharePercentage string `json:"client_share_percentage"`
+		SIBKSharePercentage   string `json:"sibk_share_percentage"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -180,6 +233,32 @@ func UpdatePortfolioHandler(c *gin.Context) {
 	if body.Status != "" {
 		updates["status"] = body.Status
 	}
+	if body.ClientSharePercentage != "" || body.SIBKSharePercentage != "" {
+		clientShare := portfolio.ClientSharePercentage
+		sibkShare := portfolio.SIBKSharePercentage
+		if body.ClientSharePercentage != "" {
+			parsed, err := decimal.NewFromString(body.ClientSharePercentage)
+			if err != nil {
+				c.JSON(400, gin.H{"error": "Invalid client_share_percentage"})
+				return
+			}
+			clientShare = parsed
+		}
+		if body.SIBKSharePercentage != "" {
+			parsed, err := decimal.NewFromString(body.SIBKSharePercentage)
+			if err != nil {
+				c.JSON(400, gin.H{"error": "Invalid sibk_share_percentage"})
+				return
+			}
+			sibkShare = parsed
+		}
+		if !clientShare.Add(sibkShare).Equal(decimal.NewFromInt(100)) {
+			c.JSON(400, gin.H{"error": "client_share_percentage and sibk_share_percentage must sum to 100"})
+			return
+		}
+		updates["client_share_percentage"] = clientShare
+		updates["sibk_share_percentage"] = sibkShare
+	}
 
 	if len(updates) == 0 {
 		c.JSON(400, gin.H{
@@ -204,6 +283,14 @@ func UpdatePortfolioHandler(c *gin.Context) {
 	})
 }
 
+// GetPortfoliosHandler lists all portfolios.
+// @Summary      List portfolios
+// @Description  Returns every portfolio with its client and custodian bank
+// @Tags         portfolios
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]any
+// @Router       /api/getportfolios [get]
 func GetPortfoliosHandler(c *gin.Context) {
 	var portfolios []models.Portfolio
 	initializers.DB.Preload("Client").Preload("CustodianBank").Find(&portfolios)
@@ -213,6 +300,17 @@ func GetPortfoliosHandler(c *gin.Context) {
 	})
 }
 
+// GetPortfolioHandler returns a single portfolio by id.
+// @Summary      Get portfolio
+// @Description  Returns a single portfolio with its client and custodian bank
+// @Tags         portfolios
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id   path      string  true  "Portfolio ID"
+// @Success      200  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
+// @Failure      404  {object}  map[string]any
+// @Router       /api/getportfolio/{id} [get]
 func GetPortfolioHandler(c *gin.Context) {
 	portfolioID, err := uuid.Parse(c.Param("id"))
 	if err != nil {

@@ -1,0 +1,476 @@
+{
+  "info": {
+    "name": "Discretionary Portfolio Management Backend",
+    "description": "API for managing clients, portfolios, fixed deposits, accruals, journal postings, and portfolio charges.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8000" },
+    { "key": "token", "value": "" },
+    { "key": "clientId", "value": "" },
+    { "key": "portfolioId", "value": "" },
+    { "key": "bankId", "value": "" },
+    { "key": "chartOfAccountId", "value": "" },
+    { "key": "fixedDepositId", "value": "" },
+    { "key": "chargeId", "value": "" },
+    { "key": "journalEntryId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Sign Up",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/signup", "host": ["{{baseUrl}}"], "path": ["signup"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Jane Doe\",\n  \"email\": \"jane.doe@example.com\",\n  \"password\": \"ChangeMe123!\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.token) { pm.collectionVariables.set('token', body.token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/login", "host": ["{{baseUrl}}"], "path": ["login"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"jane.doe@example.com\",\n  \"password\": \"ChangeMe123!\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Clients",
+      "item": [
+        {
+          "name": "Create Client",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.client && body.client.client_id) { pm.collectionVariables.set('clientId', body.client.client_id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/createclient", "host": ["{{baseUrl}}"], "path": ["api", "createclient"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Holdings\",\n  \"email\": \"accounts@acme.example\",\n  \"phone\": \"+254700000000\",\n  \"address\": \"Nairobi, Kenya\",\n  \"client_type\": \"Corporate\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Clients",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getclients", "host": ["{{baseUrl}}"], "path": ["api", "getclients"] }
+          }
+        },
+        {
+          "name": "Get Client",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getclient/{{clientId}}", "host": ["{{baseUrl}}"], "path": ["api", "getclient", "{{clientId}}"] }
+          }
+        },
+        {
+          "name": "Update Client",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/updateclient/{{clientId}}", "host": ["{{baseUrl}}"], "path": ["api", "updateclient", "{{clientId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Active\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Portfolios",
+      "item": [
+        {
+          "name": "Create Portfolio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.portfolio && body.portfolio.id) { pm.collectionVariables.set('portfolioId', body.portfolio.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/createportfolio", "host": ["{{baseUrl}}"], "path": ["api", "createportfolio"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_id\": \"{{clientId}}\",\n  \"custodian_bank_id\": \"{{bankId}}\",\n  \"portfolio_code\": \"PORT-0001\",\n  \"name\": \"Acme Discretionary Portfolio\",\n  \"base_currency\": \"USD\",\n  \"inception_date\": \"2026-01-01\",\n  \"valuation_frequency\": \"DAILY\",\n  \"accounting_basis\": \"IFRS\",\n  \"client_share_percentage\": \"90\",\n  \"sibk_share_percentage\": \"10\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Portfolios",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getportfolios", "host": ["{{baseUrl}}"], "path": ["api", "getportfolios"] }
+          }
+        },
+        {
+          "name": "Get Portfolio",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getportfolio/{{portfolioId}}", "host": ["{{baseUrl}}"], "path": ["api", "getportfolio", "{{portfolioId}}"] }
+          }
+        },
+        {
+          "name": "Update Portfolio",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/updateportfolio/{{portfolioId}}", "host": ["{{baseUrl}}"], "path": ["api", "updateportfolio", "{{portfolioId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\",\n  \"client_share_percentage\": \"85\",\n  \"sibk_share_percentage\": \"15\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Banks",
+      "item": [
+        {
+          "name": "Create Bank",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.bank && body.bank.id) { pm.collectionVariables.set('bankId', body.bank.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/createbank", "host": ["{{baseUrl}}"], "path": ["api", "createbank"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bank_code\": \"ABSA001\",\n  \"name\": \"Absa Bank Kenya\",\n  \"branch_name\": \"Westlands\",\n  \"swift_code\": \"BARCKENX\",\n  \"country_code\": \"KE\",\n  \"address\": \"Nairobi, Kenya\",\n  \"email\": \"custody@absa.example\",\n  \"phone\": \"+254700000001\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Banks",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getbanks", "host": ["{{baseUrl}}"], "path": ["api", "getbanks"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Chart of Accounts",
+      "item": [
+        {
+          "name": "Create Chart of Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.chart_of_account && body.chart_of_account.id) { pm.collectionVariables.set('chartOfAccountId', body.chart_of_account.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/createchartofaccount", "host": ["{{baseUrl}}"], "path": ["api", "createchartofaccount"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"account_code\": \"1395\",\n  \"account_name\": \"Example Suspense Sub-account\",\n  \"description\": \"Example account\",\n  \"account_type\": \"ASSET\",\n  \"level\": \"Account\",\n  \"statement\": \"BS\",\n  \"normal_balance\": \"Dr\",\n  \"currency\": \"USD\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Chart of Accounts",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getchartofaccounts", "host": ["{{baseUrl}}"], "path": ["api", "getchartofaccounts"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fixed Deposits",
+      "item": [
+        {
+          "name": "Create Fixed Deposit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.fixed_deposit && body.fixed_deposit.id) { pm.collectionVariables.set('fixedDepositId', body.fixed_deposit.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/createfixeddeposit", "host": ["{{baseUrl}}"], "path": ["api", "createfixeddeposit"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"portfolio_id\": \"{{portfolioId}}\",\n  \"bank_id\": \"{{bankId}}\",\n  \"deposit_number\": \"FD-0001\",\n  \"bank_reference\": \"BANKREF001\",\n  \"currency\": \"USD\",\n  \"principal_amount\": \"500000\",\n  \"profit_rate\": \"4.25\",\n  \"profit_basis\": \"ACT_365\",\n  \"profit_method\": \"SIMPLE\",\n  \"placement_date\": \"2026-01-01\",\n  \"maturity_date\": \"2026-07-01\",\n  \"auto_renewal\": false,\n  \"maturity_instruction\": \"PAY_TO_CASH\",\n  \"client_share_percentage\": \"90\",\n  \"sibk_share_percentage\": \"10\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Fixed Deposits",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getfixeddeposits", "host": ["{{baseUrl}}"], "path": ["api", "getfixeddeposits"] }
+          }
+        },
+        {
+          "name": "Get Fixed Deposit",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/getfixeddeposit/{{fixedDepositId}}", "host": ["{{baseUrl}}"], "path": ["api", "getfixeddeposit", "{{fixedDepositId}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Accruals & Payouts",
+      "item": [
+        {
+          "name": "Run Accrual (single deposit)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/fixeddeposits/{{fixedDepositId}}/accrue", "host": ["{{baseUrl}}"], "path": ["api", "fixeddeposits", "{{fixedDepositId}}", "accrue"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accrual_date\": \"14-12-2026\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Run Accruals (all deposits)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/accruals/run", "host": ["{{baseUrl}}"], "path": ["api", "accruals", "run"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"accrual_date\": \"14-12-2026\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Accruals for a Fixed Deposit",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/fixeddeposits/{{fixedDepositId}}/accruals", "host": ["{{baseUrl}}"], "path": ["api", "fixeddeposits", "{{fixedDepositId}}", "accruals"] }
+          }
+        },
+        {
+          "name": "List All Accruals",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/accruals", "host": ["{{baseUrl}}"], "path": ["api", "accruals"] }
+          }
+        },
+        {
+          "name": "Run Payout (single deposit)",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/fixeddeposits/{{fixedDepositId}}/payout", "host": ["{{baseUrl}}"], "path": ["api", "fixeddeposits", "{{fixedDepositId}}", "payout"] }
+          }
+        },
+        {
+          "name": "Run Payouts (all deposits)",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/payouts/run", "host": ["{{baseUrl}}"], "path": ["api", "payouts", "run"] }
+          }
+        },
+        {
+          "name": "Receive Profit (single deposit)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/fixeddeposits/{{fixedDepositId}}/profit/receive", "host": ["{{baseUrl}}"], "path": ["api", "fixeddeposits", "{{fixedDepositId}}", "profit", "receive"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"received_date\": \"14-12-2026\"\n}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Opening Balances",
+      "item": [
+        {
+          "name": "Download Opening Balances Template",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/openingbalances/template", "host": ["{{baseUrl}}"], "path": ["api", "openingbalances", "template"] }
+          }
+        },
+        {
+          "name": "Upload Opening Balances",
+          "request": {
+            "method": "POST",
+            "url": { "raw": "{{baseUrl}}/api/portfolios/{{portfolioId}}/openingbalances", "host": ["{{baseUrl}}"], "path": ["api", "portfolios", "{{portfolioId}}", "openingbalances"] },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": [] }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Journal",
+      "item": [
+        {
+          "name": "List Journal Entries",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/journalentries", "host": ["{{baseUrl}}"], "path": ["api", "journalentries"] }
+          }
+        },
+        {
+          "name": "Get Journal Entry",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/journalentries/{{journalEntryId}}", "host": ["{{baseUrl}}"], "path": ["api", "journalentries", "{{journalEntryId}}"] }
+          }
+        },
+        {
+          "name": "List Journal Lines",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/journallines", "host": ["{{baseUrl}}"], "path": ["api", "journallines"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Portfolio Charges (Fees/Charges/Taxes)",
+      "item": [
+        {
+          "name": "Create Portfolio Charge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const body = pm.response.json();",
+                  "if (body.charge && body.charge.id) { pm.collectionVariables.set('chargeId', body.charge.id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/portfolios/{{portfolioId}}/charges", "host": ["{{baseUrl}}"], "path": ["api", "portfolios", "{{portfolioId}}", "charges"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"charge_type\": \"FEE\",\n  \"name\": \"Management Fee\",\n  \"description\": \"Monthly management fee\",\n  \"calculation_method\": \"PERCENTAGE\",\n  \"rate\": \"1.5\",\n  \"currency\": \"USD\",\n  \"frequency\": \"MONTHLY\",\n  \"effective_date\": \"2026-01-01\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List Portfolio Charges",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/portfolios/{{portfolioId}}/charges", "host": ["{{baseUrl}}"], "path": ["api", "portfolios", "{{portfolioId}}", "charges"] }
+          }
+        },
+        {
+          "name": "Get Portfolio Charge",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/api/charges/{{chargeId}}", "host": ["{{baseUrl}}"], "path": ["api", "charges", "{{chargeId}}"] }
+          }
+        },
+        {
+          "name": "Update Portfolio Charge",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{baseUrl}}/api/charges/{{chargeId}}", "host": ["{{baseUrl}}"], "path": ["api", "charges", "{{chargeId}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rate\": \"2.0\",\n  \"status\": \"ACTIVE\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete Portfolio Charge",
+          "request": {
+            "method": "DELETE",
+            "url": { "raw": "{{baseUrl}}/api/charges/{{chargeId}}", "host": ["{{baseUrl}}"], "path": ["api", "charges", "{{chargeId}}"] }
+          }
+        }
+      ]
+    }
+  ]
+}

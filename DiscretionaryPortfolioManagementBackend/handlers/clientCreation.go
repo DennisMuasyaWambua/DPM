@@ -8,6 +8,18 @@ import (
 	"github.com/google/uuid"
 )
 
+// CreateClientHandler registers a new client.
+// @Summary      Create client
+// @Description  Creates a new client (Individual or Corporate)
+// @Tags         clients
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        body  body      object{name=string,email=string,phone=string,address=string,client_type=string}  true  "Client details"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/createclient [post]
 func CreateClientHandler(c *gin.Context) {
 	var body struct{
 		Name    string `json:"name"`
@@ -52,6 +64,14 @@ func CreateClientHandler(c *gin.Context) {
 	})
 }
 
+// GetClientsHandler lists all clients.
+// @Summary      List clients
+// @Description  Returns every client with its mandates and portfolios
+// @Tags         clients
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]any
+// @Router       /api/getclients [get]
 func GetClientsHandler(c *gin.Context) {
 	var clients []models.Client
 	initializers.DB.Preload("Mandates").Preload("Portfolios").Find(&clients)
@@ -61,6 +81,17 @@ func GetClientsHandler(c *gin.Context) {
 	})
 }
 
+// GetClientHandler returns a single client by id.
+// @Summary      Get client
+// @Description  Returns a single client with its mandates and portfolios
+// @Tags         clients
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id   path      string  true  "Client ID"
+// @Success      200  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
+// @Failure      404  {object}  map[string]any
+// @Router       /api/getclient/{id} [get]
 func GetClientHandler(c *gin.Context) {
 	clientID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -84,6 +115,20 @@ func GetClientHandler(c *gin.Context) {
 	})
 }
 
+// UpdateClientHandler updates an existing client.
+// @Summary      Update client
+// @Description  Updates one or more fields on an existing client
+// @Tags         clients
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Client ID"
+// @Param        body  body      object{name=string,email=string,phone=string,address=string,client_type=string,trading_name=string,registration_number=string,tax_pin=string,country=string,status=string}  true  "Fields to update"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/updateclient/{id} [put]
 func UpdateClientHandler(c *gin.Context) {
 	clientID, err := uuid.Parse(c.Param("id"))
 	if err != nil {

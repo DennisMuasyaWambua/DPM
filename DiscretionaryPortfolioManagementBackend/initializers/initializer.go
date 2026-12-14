@@ -13,9 +13,8 @@ import (
 var DB *gorm.DB
 
 func LoadEnvVariables() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("Error loading .env file")
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, relying on environment variables")
 	}
 }
 func ConnectToDatabase() {
@@ -47,6 +46,7 @@ func AutoMigrate(){
 		&models.JournalEntry{},
 		&models.JournalLine{},
 		&models.OpeningBalanceImport{},
+		&models.PortfolioCharge{},
 	)
 }
 func SeedDatabase(){

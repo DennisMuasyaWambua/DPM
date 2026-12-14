@@ -88,3 +88,35 @@ const (
 	NormalBalanceDebit  NormalBalance = "Dr"
 	NormalBalanceCredit NormalBalance = "Cr"
 )
+
+type ChargeType string
+
+const (
+	ChargeTypeFee    ChargeType = "FEE"
+	ChargeTypeCharge ChargeType = "CHARGE"
+	ChargeTypeTax    ChargeType = "TAX"
+)
+
+type ChargeCalculationMethod string
+
+const (
+	ChargeCalculationFixed      ChargeCalculationMethod = "FIXED"
+	ChargeCalculationPercentage ChargeCalculationMethod = "PERCENTAGE"
+)
+
+type ChargeFrequency string
+
+const (
+	ChargeFrequencyOneOff         ChargeFrequency = "ONE_OFF"
+	ChargeFrequencyMonthly        ChargeFrequency = "MONTHLY"
+	ChargeFrequencyQuarterly      ChargeFrequency = "QUARTERLY"
+	ChargeFrequencyAnnual         ChargeFrequency = "ANNUAL"
+	ChargeFrequencyPerTransaction ChargeFrequency = "PER_TRANSACTION"
+)
+
+type ChargeStatus string
+
+const (
+	ChargeStatusActive   ChargeStatus = "ACTIVE"
+	ChargeStatusInactive ChargeStatus = "INACTIVE"
+)

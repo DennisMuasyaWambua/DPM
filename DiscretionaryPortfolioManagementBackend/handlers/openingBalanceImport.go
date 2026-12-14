@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"encoding/csv"
 	"fmt"
+	"mime/multipart"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -32,11 +35,21 @@ var openingBalanceTemplateHeaders = []string{
 	"Maturity Date (DD-MM-YYYY)",
 	"Auto Renewal (TRUE/FALSE)",
 	"Maturity Instruction",
+	"Client Share (%)",
+	"SIBK Share (%)",
 	"Notes",
 }
 
 // DownloadOpeningBalanceTemplateHandler returns a fillable .xlsx template for
 // bulk-uploading a portfolio's historical fixed deposit opening balances.
+// DownloadOpeningBalanceTemplateHandler returns a fillable .xlsx template.
+// @Summary      Download opening balances template
+// @Description  Returns a fillable .xlsx template for bulk-uploading a portfolio's historical fixed deposits
+// @Tags         opening-balances
+// @Produce      application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+// @Security     ApiKeyAuth
+// @Success      200  {file}  file
+// @Router       /api/openingbalances/template [get]
 func DownloadOpeningBalanceTemplateHandler(c *gin.Context) {
 	f := excelize.NewFile()
 	defer f.Close()
@@ -60,6 +73,7 @@ func DownloadOpeningBalanceTemplateHandler(c *gin.Context) {
 	example := []any{
 		"KCB001", openingBalanceExampleDepositNumber, "BANKREF001", "USD", 500000, 4.25,
 		"ACT_365", "SIMPLE", "01-06-2026", "01-12-2026", "FALSE", "PAY_TO_CASH",
+		100, 0,
 		"Delete this row before uploading",
 	}
 	for col, val := range example {
@@ -88,6 +102,8 @@ func DownloadOpeningBalanceTemplateHandler(c *gin.Context) {
 		{"Maturity Date", "Format DD-MM-YYYY. Must be after Placement Date. Required."},
 		{"Auto Renewal", "TRUE or FALSE. Defaults to FALSE if left blank."},
 		{"Maturity Instruction", "PAY_TO_CASH, RENEW_PRINCIPAL, or RENEW_PRINCIPAL_AND_PROFIT. Defaults to PAY_TO_CASH."},
+		{"Client Share (%)", "Client's share of profit, e.g. 90 for 90%. Must sum with SIBK Share to 100. Defaults to the portfolio's configured split if both are left blank."},
+		{"SIBK Share (%)", "SIBK's share of profit, e.g. 10 for 10%. Must sum with Client Share to 100. Defaults to the portfolio's configured split if both are left blank."},
 		{"Notes", "Not imported; for your own reference only."},
 		{"", ""},
 		{"Important", "Delete the example row (row 2) on the 'Opening Balances' sheet before uploading, or it will be skipped automatically."},
@@ -120,10 +136,65 @@ func columnLetter(colNum int) string {
 	return letter
 }
 
+// readRowsFromUpload reads an uploaded file into rows, supporting either
+// .xlsx (read from xlsxSheetName) or a plain .csv file using the same
+// column order, header row included.
+func readRowsFromUpload(fileHeader *multipart.FileHeader, xlsxSheetName string) ([][]string, error) {
+	file, err := fileHeader.Open()
+	if err != nil {
+		return nil, fmt.Errorf("failed to open uploaded file: %w", err)
+	}
+	defer file.Close()
+
+	switch strings.ToLower(filepath.Ext(fileHeader.Filename)) {
+	case ".csv":
+		reader := csv.NewReader(file)
+		reader.FieldsPerRecord = -1
+		rows, err := reader.ReadAll()
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse csv file: %w", err)
+		}
+		return rows, nil
+	case ".xlsx":
+		f, err := excelize.OpenReader(file)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse xlsx file: %w", err)
+		}
+		defer f.Close()
+
+		rows, err := f.GetRows(xlsxSheetName)
+		if err != nil {
+			return nil, fmt.Errorf("sheet '%s' not found in uploaded file", xlsxSheetName)
+		}
+		return rows, nil
+	default:
+		return nil, fmt.Errorf("unsupported file type '%s': upload a .xlsx or .csv file", filepath.Ext(fileHeader.Filename))
+	}
+}
+
+// readOpeningBalanceRows reads the uploaded fixed-deposit opening-balances
+// file into rows (see DownloadOpeningBalanceTemplateHandler's layout).
+func readOpeningBalanceRows(fileHeader *multipart.FileHeader) ([][]string, error) {
+	return readRowsFromUpload(fileHeader, openingBalanceSheetName)
+}
+
 // UploadOpeningBalancesHandler bulk-creates historical fixed deposit
-// placements for a portfolio from an uploaded .xlsx (see
+// placements for a portfolio from an uploaded .xlsx or .csv file (see
 // DownloadOpeningBalanceTemplateHandler for the expected layout), then
 // backfills accrual for each one from its placement date up to today.
+// @Summary      Upload opening balances
+// @Description  Bulk-creates historical fixed deposit placements for a portfolio from an uploaded .xlsx file, then backfills accrual for each
+// @Tags         opening-balances
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Portfolio ID"
+// @Param        file  formData  file    true  "Opening balances .xlsx file"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/portfolios/{id}/openingbalances [post]
 func UploadOpeningBalancesHandler(c *gin.Context) {
 	portfolioID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -144,23 +215,9 @@ func UploadOpeningBalancesHandler(c *gin.Context) {
 		return
 	}
 
-	file, err := fileHeader.Open()
+	rows, err := readOpeningBalanceRows(fileHeader)
 	if err != nil {
-		c.JSON(400, gin.H{"error": "Failed to open uploaded file: " + err.Error()})
-		return
-	}
-	defer file.Close()
-
-	f, err := excelize.OpenReader(file)
-	if err != nil {
-		c.JSON(400, gin.H{"error": "Failed to parse xlsx file: " + err.Error()})
-		return
-	}
-	defer f.Close()
-
-	rows, err := f.GetRows(openingBalanceSheetName)
-	if err != nil {
-		c.JSON(400, gin.H{"error": fmt.Sprintf("Sheet '%s' not found in uploaded file", openingBalanceSheetName)})
+		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -195,7 +252,7 @@ func UploadOpeningBalancesHandler(c *gin.Context) {
 
 		rowCount++
 
-		fixedDeposit, err := parseOpeningBalanceRow(row, portfolioID)
+		fixedDeposit, err := parseOpeningBalanceRow(row, portfolioID, portfolio)
 		if err != nil {
 			failureCount++
 			errorMessages = append(errorMessages, fmt.Sprintf("row %d: %s", rowNum, err.Error()))
@@ -249,7 +306,7 @@ func cellAt(row []string, index int) string {
 	return strings.TrimSpace(row[index])
 }
 
-func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID) (*models.FixedDeposit, error) {
+func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID, portfolio models.Portfolio) (*models.FixedDeposit, error) {
 	bankCode := cellAt(row, 0)
 	depositNumber := cellAt(row, 1)
 	bankReference := cellAt(row, 2)
@@ -262,6 +319,8 @@ func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID) (*models.FixedD
 	maturityDateStr := cellAt(row, 9)
 	autoRenewalStr := cellAt(row, 10)
 	maturityInstruction := cellAt(row, 11)
+	clientShareStr := cellAt(row, 12)
+	sibkShareStr := cellAt(row, 13)
 
 	if bankCode == "" {
 		return nil, fmt.Errorf("bank code is required")
@@ -271,7 +330,7 @@ func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID) (*models.FixedD
 	}
 
 	var bank models.Bank
-	initializers.DB.First(&bank, "bank_code = ?", bankCode)
+	initializers.DB.First(&bank, "LOWER(bank_code) = LOWER(?)", bankCode)
 	if bank.ID == uuid.Nil {
 		return nil, fmt.Errorf("bank code '%s' not found", bankCode)
 	}
@@ -335,6 +394,24 @@ func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID) (*models.FixedD
 		autoRenewal = parsed
 	}
 
+	clientShare := portfolio.ClientSharePercentage
+	sibkShare := portfolio.SIBKSharePercentage
+	if clientShareStr != "" || sibkShareStr != "" {
+		parsedClientShare, err := decimal.NewFromString(clientShareStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid client share '%s'", clientShareStr)
+		}
+		parsedSIBKShare, err := decimal.NewFromString(sibkShareStr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid SIBK share '%s'", sibkShareStr)
+		}
+		if !parsedClientShare.Add(parsedSIBKShare).Equal(decimal.NewFromInt(100)) {
+			return nil, fmt.Errorf("client share and SIBK share must sum to 100")
+		}
+		clientShare = parsedClientShare
+		sibkShare = parsedSIBKShare
+	}
+
 	dayCountDivisor := helpers.DayCountDivisor(profitBasis)
 	days := decimal.NewFromInt(int64(maturityDate.Sub(placementDate).Hours() / 24))
 	expectedProfit := principalAmount.Mul(profitRate).Mul(days).Div(dayCountDivisor)
@@ -361,6 +438,8 @@ func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID) (*models.FixedD
 		ExpectedMaturityAmount: expectedMaturityAmount,
 		AutoRenewal:            autoRenewal,
 		MaturityInstruction:    maturityInstruction,
+		ClientSharePercentage:  clientShare,
+		SIBKSharePercentage:    sibkShare,
 		Status:                 status,
 		ApprovalStatus:         helpers.ApprovalApproved,
 	}, nil

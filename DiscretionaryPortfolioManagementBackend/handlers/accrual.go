@@ -75,6 +75,25 @@ func accrueRange(fd models.FixedDeposit, start, end time.Time) (accrual *models.
 		return nil, false, err
 	}
 
+	entry, err := postJournalEntry(
+		end,
+		fmt.Sprintf("Profit accrual for fixed deposit %s (%s to %s)", fd.DepositNumber, start.Format("2006-01-02"), end.Format("2006-01-02")),
+		"ACCRUAL",
+		&newAccrual.ID,
+		&fd.PortfolioID,
+		fd.Currency,
+		[]journalLineInput{
+			{AccountCode: accountAccruedIncome, Description: "Accrued profit receivable", Debit: accruedProfit, Credit: decimal.Zero},
+			{AccountCode: accountFixedDepositIncome, Description: "Gross profit income accrued", Debit: decimal.Zero, Credit: accruedProfit},
+		},
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("accrual recorded but failed to post journal entry: %w", err)
+	}
+
+	newAccrual.JournalEntryID = &entry.ID
+	initializers.DB.Model(&newAccrual).Update("journal_entry_id", entry.ID)
+
 	return &newAccrual, false, nil
 }
 
@@ -83,6 +102,21 @@ func accrueRange(fd models.FixedDeposit, start, end time.Time) (accrual *models.
 // Passing start_date and end_date instead backfills the whole range
 // (inclusive) as a single row, with day_count and accrued_profit covering
 // every day in the period.
+// RunAccrualHandler runs profit accrual for a single fixed deposit.
+// @Summary      Run accrual for a fixed deposit
+// @Description  Accrues one day of profit (or backfills a date range), posting a journal entry for each accrual
+// @Tags         accruals
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Fixed Deposit ID"
+// @Param        body  body      object{accrual_date=string,start_date=string,end_date=string}  false  "Dates in DD-MM-YYYY format"
+// @Success      200   {object}  map[string]any
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/fixeddeposits/{id}/accrue [post]
 func RunAccrualHandler(c *gin.Context) {
 	fixedDepositID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -170,8 +204,66 @@ func RunAccrualHandler(c *gin.Context) {
 	})
 }
 
+// GetFixedDepositAccrualsHandler lists every accrual recorded for a single fixed deposit.
+// @Summary      List accruals for a fixed deposit
+// @Description  Returns every accrual recorded for a single fixed deposit, most recent first
+// @Tags         accruals
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id   path      string  true  "Fixed Deposit ID"
+// @Success      200  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
+// @Failure      404  {object}  map[string]any
+// @Router       /api/fixeddeposits/{id}/accruals [get]
+func GetFixedDepositAccrualsHandler(c *gin.Context) {
+	fixedDepositID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid fixed deposit id"})
+		return
+	}
+
+	var fixedDeposit models.FixedDeposit
+	initializers.DB.First(&fixedDeposit, "id = ?", fixedDepositID)
+	if fixedDeposit.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Fixed deposit not found"})
+		return
+	}
+
+	var accruals []models.FixedDepositAccrual
+	initializers.DB.Where("fixed_deposit_id = ?", fixedDepositID).Order("period_end desc").Find(&accruals)
+
+	c.JSON(200, gin.H{"accruals": accruals})
+}
+
+// GetAllAccrualsHandler lists every accrual recorded across all fixed deposits.
+// @Summary      List all accruals
+// @Description  Returns every accrual recorded across all fixed deposits, most recent first
+// @Tags         accruals
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]any
+// @Router       /api/accruals [get]
+func GetAllAccrualsHandler(c *gin.Context) {
+	var accruals []models.FixedDepositAccrual
+	initializers.DB.Preload("FixedDeposit.Portfolio").Preload("FixedDeposit.Bank").
+		Order("period_end desc").Find(&accruals)
+
+	c.JSON(200, gin.H{"accruals": accruals})
+}
+
 // RunAccrualsForAllHandler runs one day's accrual across every fixed deposit
 // that hasn't matured, closed, or been cancelled.
+// RunAccrualsForAllHandler runs one day's profit accrual across every active fixed deposit.
+// @Summary      Run accrual for all fixed deposits
+// @Description  Accrues one day of profit for every fixed deposit that hasn't matured, closed, or been cancelled
+// @Tags         accruals
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        body  body      object{accrual_date=string}  false  "Date in DD-MM-YYYY format"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Router       /api/accruals/run [post]
 func RunAccrualsForAllHandler(c *gin.Context) {
 	var body struct {
 		AccrualDate string `json:"accrual_date"`
@@ -217,8 +309,10 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 }
 
 // payoutAccruals sums every not-yet-paid ("CALCULATED") accrual for a fixed
-// deposit into a single profit transaction, then marks those accruals "POSTED".
-func payoutAccruals(fd models.FixedDeposit) (*models.FixedDepositTransaction, error) {
+// deposit into a single profit transaction dated receivedDate, marks those
+// accruals "POSTED", and posts a journal entry recording the cash receipt
+// split between the client's and SIBK's profit share.
+func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.FixedDepositTransaction, error) {
 	var unpaidAccruals []models.FixedDepositAccrual
 	initializers.DB.Where("fixed_deposit_id = ? AND status = ?", fd.ID, "CALCULATED").Find(&unpaidAccruals)
 
@@ -237,11 +331,11 @@ func payoutAccruals(fd models.FixedDeposit) (*models.FixedDepositTransaction, er
 		FixedDepositID:  fd.ID,
 		TransactionRef:  fmt.Sprintf("PROFIT-%s-%s", fd.DepositNumber, time.Now().Format("20060102150405")),
 		TransactionType: helpers.TransactionProfit,
-		TransactionDate: time.Now(),
-		ValueDate:       time.Now(),
+		TransactionDate: receivedDate,
+		ValueDate:       receivedDate,
 		Amount:          payoutAmount,
 		Currency:        fd.Currency,
-		Description:     "Monthly profit payout",
+		Description:     fmt.Sprintf("Profit received on %s", receivedDate.Format("2006-01-02")),
 		FixedDeposit:    fd,
 	}
 
@@ -255,11 +349,53 @@ func payoutAccruals(fd models.FixedDeposit) (*models.FixedDepositTransaction, er
 		return nil, err
 	}
 
+	sibkShare := payoutAmount.Mul(fd.SIBKSharePercentage).Div(decimal.NewFromInt(100))
+
+	lines := []journalLineInput{
+		{AccountCode: custodyCashAccountCode(fd.Currency), Description: "Profit received into custody", Debit: payoutAmount, Credit: decimal.Zero},
+		{AccountCode: accountAccruedIncome, Description: "Clear accrued profit receivable", Debit: decimal.Zero, Credit: payoutAmount},
+	}
+	if sibkShare.GreaterThan(decimal.Zero) {
+		lines = append(lines,
+			journalLineInput{AccountCode: accountMgmtFeeExpense, Description: "SIBK profit share expensed", Debit: sibkShare, Credit: decimal.Zero},
+			journalLineInput{AccountCode: accountMgmtFeePayableSIBK, Description: "SIBK profit share payable", Debit: decimal.Zero, Credit: sibkShare},
+		)
+	}
+
+	entry, err := postJournalEntry(
+		receivedDate,
+		fmt.Sprintf("Profit received for fixed deposit %s", fd.DepositNumber),
+		"FIXED_DEPOSIT",
+		&transaction.ID,
+		&fd.PortfolioID,
+		fd.Currency,
+		lines,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("payout recorded but failed to post journal entry: %w", err)
+	}
+
+	transaction.JournalEntryID = &entry.ID
+	initializers.DB.Model(&transaction).Update("journal_entry_id", entry.ID)
+
 	return &transaction, nil
 }
 
 // RunPayoutHandler pays out all accrued-but-unpaid profit for a single fixed
 // deposit. Intended to be called once a month (e.g. by a monthly scheduler).
+// RunPayoutHandler pays out all accrued-but-unpaid profit for a single fixed deposit.
+// @Summary      Run payout for a fixed deposit
+// @Description  Pays out every unpaid accrued profit for one fixed deposit as of today, posting the receipt journal entry
+// @Tags         accruals
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id   path      string  true  "Fixed Deposit ID"
+// @Success      200  {object}  map[string]any
+// @Success      201  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
+// @Failure      404  {object}  map[string]any
+// @Failure      500  {object}  map[string]any
+// @Router       /api/fixeddeposits/{id}/payout [post]
 func RunPayoutHandler(c *gin.Context) {
 	fixedDepositID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -275,7 +411,7 @@ func RunPayoutHandler(c *gin.Context) {
 		return
 	}
 
-	transaction, err := payoutAccruals(fixedDeposit)
+	transaction, err := payoutAccruals(fixedDeposit, time.Now())
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to run payout: " + err.Error()})
 		return
@@ -291,8 +427,80 @@ func RunPayoutHandler(c *gin.Context) {
 	})
 }
 
+// ReceiveProfitHandler records that accrued profit on a fixed deposit has
+// actually been received, on a specific date. It pays out every unpaid
+// ("CALCULATED") accrual as a single profit transaction dated received_date,
+// and posts the corresponding journal entry splitting the receipt between
+// the client's and SIBK's profit share.
+// @Summary      Receive profit on a fixed deposit
+// @Description  Records that accrued profit was received on a specific date, paying out every unpaid accrual and posting the client/SIBK split journal entry
+// @Tags         accruals
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Fixed Deposit ID"
+// @Param        body  body      object{received_date=string}  false  "Date in DD-MM-YYYY format, defaults to today"
+// @Success      200   {object}  map[string]any
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/fixeddeposits/{id}/profit/receive [post]
+func ReceiveProfitHandler(c *gin.Context) {
+	fixedDepositID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid fixed deposit id"})
+		return
+	}
+
+	var body struct {
+		ReceivedDate string `json:"received_date"`
+	}
+	_ = c.ShouldBindJSON(&body)
+
+	receivedDate := time.Now()
+	if body.ReceivedDate != "" {
+		receivedDate, err = time.Parse("02-01-2006", body.ReceivedDate)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid received_date, expected format DD-MM-YYYY"})
+			return
+		}
+	}
+
+	var fixedDeposit models.FixedDeposit
+	initializers.DB.Preload("Portfolio.Client").Preload("Portfolio.CustodianBank").Preload("Bank").
+		First(&fixedDeposit, "id = ?", fixedDepositID)
+	if fixedDeposit.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Fixed deposit not found"})
+		return
+	}
+
+	transaction, err := payoutAccruals(fixedDeposit, receivedDate)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Failed to record profit receipt: " + err.Error()})
+		return
+	}
+	if transaction == nil {
+		c.JSON(200, gin.H{"message": "No unpaid accrued profit to receive"})
+		return
+	}
+
+	c.JSON(201, gin.H{
+		"message":     "Profit receipt recorded successfully",
+		"transaction": transaction,
+	})
+}
+
 // RunPayoutsForAllHandler pays out accrued-but-unpaid profit across every
 // fixed deposit that hasn't matured, closed, or been cancelled.
+// RunPayoutsForAllHandler pays out accrued-but-unpaid profit across every active fixed deposit.
+// @Summary      Run payout for all fixed deposits
+// @Description  Pays out every unpaid accrued profit across all active fixed deposits as of today
+// @Tags         accruals
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]any
+// @Router       /api/payouts/run [post]
 func RunPayoutsForAllHandler(c *gin.Context) {
 	var fixedDeposits []models.FixedDeposit
 	initializers.DB.Preload("Portfolio.Client").Preload("Portfolio.CustodianBank").Preload("Bank").
@@ -303,7 +511,7 @@ func RunPayoutsForAllHandler(c *gin.Context) {
 	var failures []string
 
 	for _, fd := range fixedDeposits {
-		transaction, err := payoutAccruals(fd)
+		transaction, err := payoutAccruals(fd, time.Now())
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %s", fd.DepositNumber, err.Error()))
 			continue

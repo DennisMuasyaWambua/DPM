@@ -1,0 +1,1432 @@
+basePath: /
+info:
+  contact: {}
+  description: API for managing clients, portfolios, fixed deposits, accruals, journal
+    postings, and portfolio charges.
+  title: Discretionary Portfolio Management Backend API
+  version: "1.0"
+paths:
+  /api/accruals:
+    get:
+      description: Returns every accrual recorded across all fixed deposits, most
+        recent first
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List all accruals
+      tags:
+      - accruals
+  /api/accruals/run:
+    post:
+      consumes:
+      - application/json
+      description: Accrues one day of profit for every fixed deposit that hasn't matured,
+        closed, or been cancelled
+      parameters:
+      - description: Date in DD-MM-YYYY format
+        in: body
+        name: body
+        schema:
+          properties:
+            accrual_date:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Run accrual for all fixed deposits
+      tags:
+      - accruals
+  /api/charges/{id}:
+    delete:
+      description: Soft-deletes a fee/charge/tax
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Delete portfolio charge
+      tags:
+      - portfolio-charges
+    get:
+      description: Returns a single fee/charge/tax by id
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get portfolio charge
+      tags:
+      - portfolio-charges
+    put:
+      consumes:
+      - application/json
+      description: Updates one or more fields on an existing fee/charge/tax
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            amount:
+              type: string
+            calculation_method:
+              type: string
+            currency:
+              type: string
+            description:
+              type: string
+            end_date:
+              type: string
+            frequency:
+              type: string
+            name:
+              type: string
+            rate:
+              type: string
+            status:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Update portfolio charge
+      tags:
+      - portfolio-charges
+  /api/createbank:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new bank record
+      parameters:
+      - description: Bank details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            address:
+              type: string
+            bank_code:
+              type: string
+            branch_name:
+              type: string
+            country_code:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            phone:
+              type: string
+            swift_code:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create bank
+      tags:
+      - banks
+  /api/createchartofaccount:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new chart-of-accounts entry (Class, Group, or Account
+        level)
+      parameters:
+      - description: Chart of account details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            account_code:
+              type: string
+            account_name:
+              type: string
+            account_type:
+              type: string
+            currency:
+              type: string
+            description:
+              type: string
+            is_header_account:
+              type: boolean
+            is_posting_allowed:
+              type: boolean
+            level:
+              type: string
+            normal_balance:
+              type: string
+            parent_account_id:
+              type: string
+            statement:
+              type: string
+            workbook_line:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create chart of account
+      tags:
+      - chart-of-accounts
+  /api/createclient:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new client (Individual or Corporate)
+      parameters:
+      - description: Client details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            address:
+              type: string
+            client_type:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            phone:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create client
+      tags:
+      - clients
+  /api/createfixeddeposit:
+    post:
+      consumes:
+      - application/json
+      description: Places a new fixed deposit, with an optional per-deposit client/SIBK
+        profit-split
+      parameters:
+      - description: Fixed deposit details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            auto_renewal:
+              type: boolean
+            bank_id:
+              type: string
+            bank_reference:
+              type: string
+            client_share_percentage:
+              type: string
+            currency:
+              type: string
+            deposit_number:
+              type: string
+            maturity_date:
+              type: string
+            maturity_instruction:
+              type: string
+            placement_date:
+              type: string
+            portfolio_id:
+              type: string
+            principal_amount:
+              type: string
+            product_structure:
+              type: string
+            profit_basis:
+              type: string
+            profit_method:
+              type: string
+            profit_rate:
+              type: string
+            shariah_approval_ref:
+              type: string
+            sibk_share_percentage:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create fixed deposit
+      tags:
+      - fixed-deposits
+  /api/createportfolio:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new portfolio under a client, with an optional client/SIBK
+        profit-split
+      parameters:
+      - description: Portfolio details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            accounting_basis:
+              type: string
+            base_currency:
+              type: string
+            client_id:
+              type: string
+            client_share_percentage:
+              type: string
+            custodian_bank_id:
+              type: string
+            inception_date:
+              type: string
+            name:
+              type: string
+            portfolio_code:
+              type: string
+            sibk_share_percentage:
+              type: string
+            valuation_frequency:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create portfolio
+      tags:
+      - portfolios
+  /api/fixeddeposits/{id}/accruals:
+    get:
+      description: Returns every accrual recorded for a single fixed deposit, most
+        recent first
+      parameters:
+      - description: Fixed Deposit ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List accruals for a fixed deposit
+      tags:
+      - accruals
+  /api/fixeddeposits/{id}/accrue:
+    post:
+      consumes:
+      - application/json
+      description: Accrues one day of profit (or backfills a date range), posting
+        a journal entry for each accrual
+      parameters:
+      - description: Fixed Deposit ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Dates in DD-MM-YYYY format
+        in: body
+        name: body
+        schema:
+          properties:
+            accrual_date:
+              type: string
+            end_date:
+              type: string
+            start_date:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Run accrual for a fixed deposit
+      tags:
+      - accruals
+  /api/fixeddeposits/{id}/payout:
+    post:
+      description: Pays out every unpaid accrued profit for one fixed deposit as of
+        today, posting the receipt journal entry
+      parameters:
+      - description: Fixed Deposit ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Run payout for a fixed deposit
+      tags:
+      - accruals
+  /api/fixeddeposits/{id}/profit/receive:
+    post:
+      consumes:
+      - application/json
+      description: Records that accrued profit was received on a specific date, paying
+        out every unpaid accrual and posting the client/SIBK split journal entry
+      parameters:
+      - description: Fixed Deposit ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Date in DD-MM-YYYY format, defaults to today
+        in: body
+        name: body
+        schema:
+          properties:
+            received_date:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Receive profit on a fixed deposit
+      tags:
+      - accruals
+  /api/getbanks:
+    get:
+      description: Returns all banks ordered by bank code
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List banks
+      tags:
+      - banks
+  /api/getchartofaccounts:
+    get:
+      description: Returns every chart-of-accounts entry ordered by account code
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List chart of accounts
+      tags:
+      - chart-of-accounts
+  /api/getclient/{id}:
+    get:
+      description: Returns a single client with its mandates and portfolios
+      parameters:
+      - description: Client ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get client
+      tags:
+      - clients
+  /api/getclients:
+    get:
+      description: Returns every client with its mandates and portfolios
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List clients
+      tags:
+      - clients
+  /api/getfixeddeposit/{id}:
+    get:
+      description: Returns a single fixed deposit placement with its portfolio and
+        bank
+      parameters:
+      - description: Fixed Deposit ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get fixed deposit
+      tags:
+      - fixed-deposits
+  /api/getfixeddeposits:
+    get:
+      description: Returns every fixed deposit placement with its portfolio and bank
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List fixed deposits
+      tags:
+      - fixed-deposits
+  /api/getportfolio/{id}:
+    get:
+      description: Returns a single portfolio with its client and custodian bank
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get portfolio
+      tags:
+      - portfolios
+  /api/getportfolios:
+    get:
+      description: Returns every portfolio with its client and custodian bank
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List portfolios
+      tags:
+      - portfolios
+  /api/journalentries:
+    get:
+      description: Returns every journal entry with its journal lines and accounts,
+        most recent first
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List journal entries
+      tags:
+      - journal
+  /api/journalentries/{id}:
+    get:
+      description: Returns a single journal entry with its journal lines and accounts
+      parameters:
+      - description: Journal Entry ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Get journal entry
+      tags:
+      - journal
+  /api/journallines:
+    get:
+      description: Returns every journal line across all journal entries, with its
+        account and parent entry
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List journal lines
+      tags:
+      - journal
+  /api/openingbalancelines/template:
+    get:
+      description: Returns a fillable .csv template for importing a portfolio's opening
+        trial-balance lines (holdings profit, cash balance, payables, etc.)
+      produces:
+      - text/csv
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - ApiKeyAuth: []
+      summary: Download opening balance lines template
+      tags:
+      - opening-balances
+  /api/openingbalances/template:
+    get:
+      description: Returns a fillable .xlsx template for bulk-uploading a portfolio's
+        historical fixed deposits
+      produces:
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - ApiKeyAuth: []
+      summary: Download opening balances template
+      tags:
+      - opening-balances
+  /api/payouts/run:
+    post:
+      description: Pays out every unpaid accrued profit across all active fixed deposits
+        as of today
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Run payout for all fixed deposits
+      tags:
+      - accruals
+  /api/portfolios/{id}/charges:
+    get:
+      description: Returns every fee, charge, and tax configured on a portfolio
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: List portfolio charges
+      tags:
+      - portfolio-charges
+    post:
+      consumes:
+      - application/json
+      description: Sets a fee, charge, or tax on a client's portfolio (fixed amount
+        or percentage)
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Charge details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            amount:
+              type: string
+            calculation_method:
+              type: string
+            charge_type:
+              type: string
+            currency:
+              type: string
+            description:
+              type: string
+            effective_date:
+              type: string
+            end_date:
+              type: string
+            frequency:
+              type: string
+            name:
+              type: string
+            rate:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Create portfolio charge
+      tags:
+      - portfolio-charges
+  /api/portfolios/{id}/openingbalancelines:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Posts a portfolio's opening trial-balance lines (profit earned
+        on holdings, cash balance, etc.) as a single balanced cutover journal entry
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Opening balance lines .csv or .xlsx file
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Upload opening balance lines
+      tags:
+      - opening-balances
+  /api/portfolios/{id}/openingbalances:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Bulk-creates historical fixed deposit placements for a portfolio
+        from an uploaded .xlsx file, then backfills accrual for each
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Opening balances .xlsx file
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Upload opening balances
+      tags:
+      - opening-balances
+  /api/updatebank/{id}:
+    put:
+      consumes:
+      - application/json
+      description: Updates one or more fields on an existing bank
+      parameters:
+      - description: Bank ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            address:
+              type: string
+            branch_name:
+              type: string
+            country_code:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            phone:
+              type: string
+            status:
+              type: string
+            swift_code:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Update bank
+      tags:
+      - banks
+  /api/updateclient/{id}:
+    put:
+      consumes:
+      - application/json
+      description: Updates one or more fields on an existing client
+      parameters:
+      - description: Client ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            address:
+              type: string
+            client_type:
+              type: string
+            country:
+              type: string
+            email:
+              type: string
+            name:
+              type: string
+            phone:
+              type: string
+            registration_number:
+              type: string
+            status:
+              type: string
+            tax_pin:
+              type: string
+            trading_name:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Update client
+      tags:
+      - clients
+  /api/updateportfolio/{id}:
+    put:
+      consumes:
+      - application/json
+      description: Updates one or more fields on an existing portfolio, including
+        its client/SIBK profit-split
+      parameters:
+      - description: Portfolio ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            accounting_basis:
+              type: string
+            base_currency:
+              type: string
+            client_share_percentage:
+              type: string
+            custodian_bank_id:
+              type: string
+            name:
+              type: string
+            sibk_share_percentage:
+              type: string
+            status:
+              type: string
+            valuation_frequency:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - ApiKeyAuth: []
+      summary: Update portfolio
+      tags:
+      - portfolios
+  /login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticates a user by email and password, returns a JWT
+      parameters:
+      - description: Login credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            email:
+              type: string
+            password:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Login
+      tags:
+      - auth
+  /signup:
+    post:
+      consumes:
+      - application/json
+      description: Creates a new user account
+      parameters:
+      - description: Sign up details
+        in: body
+        name: body
+        required: true
+        schema:
+          properties:
+            email:
+              type: string
+            name:
+              type: string
+            password:
+              type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Sign up
+      tags:
+      - auth
+securityDefinitions:
+  ApiKeyAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

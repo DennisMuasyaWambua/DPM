@@ -38,6 +38,11 @@ type FixedDeposit struct {
 	ExpectedMaturityAmount decimal.Decimal `gorm:"type:numeric(24,2);not null" json:"expected_maturity_amount"`
 	ActualProfit   *decimal.Decimal `gorm:"type:numeric(24,2)" json:"actual_profit"`
 
+	// Profit-split percentages (0-100, must sum to 100) for this specific
+	// deposit. Defaults to the owning portfolio's split when not set.
+	ClientSharePercentage decimal.Decimal `gorm:"type:numeric(5,2);not null;default:100" json:"client_share_percentage"`
+	SIBKSharePercentage   decimal.Decimal `gorm:"type:numeric(5,2);not null;default:0" json:"sibk_share_percentage"`
+
 	// Operational details
 	AutoRenewal    bool   `gorm:"not null;default:false" json:"auto_renewal"`
 	MaturityInstruction string `gorm:"size:30;not null;default:'PAY_TO_CASH'" json:"maturity_instruction"`
