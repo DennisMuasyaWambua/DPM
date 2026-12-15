@@ -69,10 +69,7 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .sidebar { width: 252px; background: var(--navy); color: #d8e1e7; display: flex; flex-direction: column; flex: 0 0 252px; min-height: 100vh; padding: 22px 14px 16px; }
 .brand-lockup, .auth-brand { display: flex; align-items: center; gap: 11px; }
 .brand-lockup { padding: 0 10px 22px; }
-.brand-mark { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; background: #2b6e69; color: white; flex: 0 0 auto; }
-.brand-name { color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .07em; line-height: 1.2; }
-.brand-name span { color: #64b3a2; }
-.brand-subtitle { color: #90a6b3; font-size: 8px; font-weight: 700; letter-spacing: .15em; margin-top: 3px; }
+.brand-logo { height: 34px; width: auto; border-radius: 8px; flex: 0 0 auto; }
 .workspace-switch { margin: 0 2px 20px; border: 1px solid #345064; border-radius: 8px; padding: 10px; display: flex; align-items: center; gap: 10px; }
 .workspace-symbol { width: 29px; height: 29px; display: grid; place-items: center; background: #24485b; border-radius: 6px; font-weight: 700; color: #bde2d9; }
 .workspace-copy { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
