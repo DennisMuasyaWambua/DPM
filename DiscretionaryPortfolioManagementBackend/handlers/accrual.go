@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 // accrueRange computes and stores accrual for a fixed deposit over
@@ -97,11 +98,43 @@ func accrueRange(fd models.FixedDeposit, start, end time.Time) (accrual *models.
 	return &newAccrual, false, nil
 }
 
+// accrueMonthly splits [start, end] into calendar-month chunks and calls
+// accrueRange once per chunk, so a backfill never produces a single accrual
+// row spanning more than one calendar month — accruals are posted monthly,
+// not as one lump sum for the whole range. accrueRange still clips each
+// chunk to the deposit's own eligible window and skips any chunk that's
+// empty or already accrued, so this is safe to call repeatedly.
+func accrueMonthly(fd models.FixedDeposit, start, end time.Time) ([]*models.FixedDepositAccrual, error) {
+	var accruals []*models.FixedDepositAccrual
+	cursor := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
+	end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
+
+	for !cursor.After(end) {
+		monthEnd := time.Date(cursor.Year(), cursor.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+		chunkEnd := monthEnd
+		if chunkEnd.After(end) {
+			chunkEnd = end
+		}
+
+		accrual, skipped, err := accrueRange(fd, cursor, chunkEnd)
+		if err != nil {
+			return accruals, err
+		}
+		if !skipped {
+			accruals = append(accruals, accrual)
+		}
+
+		cursor = chunkEnd.AddDate(0, 0, 1)
+	}
+
+	return accruals, nil
+}
+
 // RunAccrualHandler runs accrual for a single fixed deposit. By default it
 // accrues one day (accrual_date, or today if omitted), producing one row.
-// Passing start_date and end_date instead backfills the whole range
-// (inclusive) as a single row, with day_count and accrued_profit covering
-// every day in the period.
+// Passing start_date and end_date instead backfills the whole range,
+// split into one row per calendar month (accruals are posted monthly, not
+// as a single lump sum for the whole range).
 // RunAccrualHandler runs profit accrual for a single fixed deposit.
 // @Summary      Run accrual for a fixed deposit
 // @Description  Accrues one day of profit (or backfills a date range), posting a journal entry for each accrual
@@ -162,19 +195,19 @@ func RunAccrualHandler(c *gin.Context) {
 			return
 		}
 
-		accrual, skipped, err := accrueRange(fixedDeposit, startDate, endDate)
+		accruals, err := accrueMonthly(fixedDeposit, startDate, endDate)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Failed to run accrual: " + err.Error()})
 			return
 		}
-		if skipped {
+		if len(accruals) == 0 {
 			c.JSON(200, gin.H{"message": "No accrual created: range is outside the deposit term or overlaps an already-accrued period"})
 			return
 		}
 
 		c.JSON(201, gin.H{
-			"message": "Backfill accrual recorded successfully",
-			"accrual": accrual,
+			"message":  fmt.Sprintf("Backfill accrual recorded successfully across %d month(s)", len(accruals)),
+			"accruals": accruals,
 		})
 		return
 	}
@@ -204,13 +237,52 @@ func RunAccrualHandler(c *gin.Context) {
 	})
 }
 
+// parseAccrualDateRange reads optional start_date/end_date query params
+// (DD-MM-YYYY) and returns a GORM scope that restricts accruals to those
+// whose period overlaps [start, end]. Either or both may be omitted, in
+// which case that bound is left open.
+func parseAccrualDateRange(c *gin.Context) func(*gorm.DB) *gorm.DB {
+	startParam := c.Query("start_date")
+	endParam := c.Query("end_date")
+
+	return func(db *gorm.DB) *gorm.DB {
+		if startParam != "" {
+			if start, err := time.Parse("02-01-2006", startParam); err == nil {
+				db = db.Where("period_end >= ?", start)
+			}
+		}
+		if endParam != "" {
+			if end, err := time.Parse("02-01-2006", endParam); err == nil {
+				db = db.Where("period_start <= ?", end)
+			}
+		}
+		return db
+	}
+}
+
+func validateAccrualDateRange(c *gin.Context) error {
+	if startParam := c.Query("start_date"); startParam != "" {
+		if _, err := time.Parse("02-01-2006", startParam); err != nil {
+			return fmt.Errorf("invalid start_date, expected format DD-MM-YYYY")
+		}
+	}
+	if endParam := c.Query("end_date"); endParam != "" {
+		if _, err := time.Parse("02-01-2006", endParam); err != nil {
+			return fmt.Errorf("invalid end_date, expected format DD-MM-YYYY")
+		}
+	}
+	return nil
+}
+
 // GetFixedDepositAccrualsHandler lists every accrual recorded for a single fixed deposit.
 // @Summary      List accruals for a fixed deposit
-// @Description  Returns every accrual recorded for a single fixed deposit, most recent first
+// @Description  Returns every accrual recorded for a single fixed deposit, most recent first, optionally restricted to a date range
 // @Tags         accruals
 // @Produce      json
 // @Security     ApiKeyAuth
-// @Param        id   path      string  true  "Fixed Deposit ID"
+// @Param        id          path   string  true   "Fixed Deposit ID"
+// @Param        start_date  query  string  false  "Start date, DD-MM-YYYY (accruals whose period ends on or after this date)"
+// @Param        end_date    query  string  false  "End date, DD-MM-YYYY (accruals whose period starts on or before this date)"
 // @Success      200  {object}  map[string]any
 // @Failure      400  {object}  map[string]any
 // @Failure      404  {object}  map[string]any
@@ -229,23 +301,38 @@ func GetFixedDepositAccrualsHandler(c *gin.Context) {
 		return
 	}
 
+	if err := validateAccrualDateRange(c); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	dateScope := parseAccrualDateRange(c)
+
 	var accruals []models.FixedDepositAccrual
-	initializers.DB.Where("fixed_deposit_id = ?", fixedDepositID).Order("period_end desc").Find(&accruals)
+	initializers.DB.Scopes(dateScope).Where("fixed_deposit_id = ?", fixedDepositID).Order("period_end desc").Find(&accruals)
 
 	c.JSON(200, gin.H{"accruals": accruals})
 }
 
 // GetAllAccrualsHandler lists every accrual recorded across all fixed deposits.
 // @Summary      List all accruals
-// @Description  Returns every accrual recorded across all fixed deposits, most recent first
+// @Description  Returns every accrual recorded across all fixed deposits, most recent first, optionally restricted to a date range
 // @Tags         accruals
 // @Produce      json
 // @Security     ApiKeyAuth
+// @Param        start_date  query  string  false  "Start date, DD-MM-YYYY (accruals whose period ends on or after this date)"
+// @Param        end_date    query  string  false  "End date, DD-MM-YYYY (accruals whose period starts on or before this date)"
 // @Success      200  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
 // @Router       /api/accruals [get]
 func GetAllAccrualsHandler(c *gin.Context) {
+	if err := validateAccrualDateRange(c); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	dateScope := parseAccrualDateRange(c)
+
 	var accruals []models.FixedDepositAccrual
-	initializers.DB.Preload("FixedDeposit.Portfolio").Preload("FixedDeposit.Bank").
+	initializers.DB.Scopes(dateScope).Preload("FixedDeposit.Portfolio").Preload("FixedDeposit.Bank").
 		Order("period_end desc").Find(&accruals)
 
 	c.JSON(200, gin.H{"accruals": accruals})

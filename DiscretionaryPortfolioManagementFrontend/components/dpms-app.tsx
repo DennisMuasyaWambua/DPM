@@ -95,14 +95,21 @@ function formatDateDisplay(value: unknown): string {
   if (hour12 === 0) hour12 = 12
   return `${String(day).padStart(2, "0")}-${String(month).padStart(2, "0")}-${yy} ${String(hour12).padStart(2, "0")}:${String(minute).padStart(2, "0")} ${ampm}`
 }
-function amountFor(rows: unknown[], keys: string[]) {
+function sumAmountByCurrency(rows: unknown[], amountKey: string, currencyPaths: string[]): string {
+  const totals = new Map<string, number>()
   for (const row of rows) {
     if (typeof row !== "object" || row === null) continue
     const item = row as Record<string, unknown>
-    const key = keys.find((candidate) => item[candidate] !== undefined && item[candidate] !== null)
-    if (key) return `${displayValue(item.currency || item.base_currency || getField(item, "fixed_deposit.currency") || "")} ${formatAmount(item[key])}`
+    const amount = item[amountKey]
+    if (amount === undefined || amount === null) continue
+    const num = typeof amount === "number" ? amount : parseFloat(String(amount))
+    if (Number.isNaN(num)) continue
+    const currencyValue = currencyPaths.map((path) => getField(item, path)).find((value) => value !== undefined && value !== null && value !== "")
+    const currency = displayValue(currencyValue ?? "")
+    totals.set(currency, (totals.get(currency) || 0) + num)
   }
-  return "Unavailable"
+  if (totals.size === 0) return "Unavailable"
+  return Array.from(totals.entries()).map(([currency, total]) => `${currency} ${formatAmount(total)}`).join(" · ")
 }
 
 const SESSION_STORAGE_KEY = "dpms_session"
@@ -358,13 +365,13 @@ function Dashboard({ apiConnected, previewMode, queries, loading, error, onNavig
   const depositRows = deposits || []
   const accrualRows = accruals || []
   const portfolioRows = portfolios || []
-  const totalPrincipal = amountFor(depositRows, ["principal_amount"])
-  const totalAccrued = amountFor(accrualRows, ["accrued_profit"])
+  const totalPrincipal = sumAmountByCurrency(depositRows, "principal_amount", ["currency"])
+  const totalAccrued = sumAmountByCurrency(accrualRows, "accrued_profit", ["fixed_deposit.currency", "currency"])
   const metrics = [
     { label: "Total clients", value: clients ? String(clients.length) : "Unavailable", icon: Users, note: clients ? "From client register" : "API data unavailable" },
     { label: "Active portfolios", value: portfolios ? String(portfolios.length) : "Unavailable", icon: BriefcaseBusiness, note: portfolios ? "From portfolio register" : "API data unavailable" },
-    { label: "Fixed deposit principal", value: totalPrincipal, icon: Wallet, note: depositRows.length ? "First reported amount · not aggregated" : "No deposit amount available" },
-    { label: "Accrued profit", value: totalAccrued, icon: TrendingUp, note: accrualRows.length ? "First reported amount · not aggregated" : "No accrual amount available" },
+    { label: "Fixed deposit principal", value: totalPrincipal, icon: Wallet, note: depositRows.length ? "Sum of every fixed deposit's principal" : "No deposit amount available" },
+    { label: "Accrued profit", value: totalAccrued, icon: TrendingUp, note: accrualRows.length ? "Sum of every accrual recorded" : "No accrual amount available" },
   ]
   return <section><div className="dashboard-heading"><div><div className="eyebrow">MONDAY, DECEMBER 14, 2026</div><h1>Good morning.</h1><p>Here is your investment operations overview.</p></div><div className="heading-actions"><span className={`connection-pill ${apiConnected ? "is-connected" : ""}`}><i />{apiConnected ? "API connected" : previewMode ? "Preview mode" : "Sign in to connect API"}</span><button className="secondary-button" disabled={!apiConnected} onClick={onRefresh}><RefreshCw size={15} />Refresh data</button></div></div>
     {!apiConnected && !previewMode && <div className="notice-banner"><div className="notice-icon"><AlertCircle size={18} /></div><div><strong>Connect to your backend to load live data</strong><span>Use your configured API URL and sign in. The dashboard never substitutes sample financial figures.</span></div><button onClick={() => onNavigate("settings")}>API settings <ArrowRight size={15} /></button></div>}
@@ -449,11 +456,16 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
   const [depositId, setDepositId] = useState("")
   const [receivingDepositId, setReceivingDepositId] = useState<string | null>(null)
   const [receiveDate, setReceiveDate] = useState(todayISODate())
+  const [scheduleDepositId, setScheduleDepositId] = useState<string | null>(null)
+  const [scheduleDepositLabel, setScheduleDepositLabel] = useState("")
+  const [startDate, setStartDate] = useState(firstOfMonthISODate())
+  const [endDate, setEndDate] = useState(todayISODate())
+  const periodParams = `start_date=${encodeURIComponent(toDMY(startDate))}&end_date=${encodeURIComponent(toDMY(endDate))}`
   const depositsQuery = useQuery({ queryKey: ["fixed-deposits-for-accruals", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getfixeddeposits", {}, token)).data, enabled: !!token, retry: false })
   const deposits = unwrapCollection(depositsQuery.data)
   const accrualsQuery = useQuery({
-    queryKey: ["accruals-page", apiUrl, token, scope, depositId],
-    queryFn: async () => (await apiRequest(apiUrl, scope === "deposit" ? `/api/fixeddeposits/${encodeURIComponent(depositId)}/accruals` : "/api/accruals", {}, token)).data,
+    queryKey: ["accruals-page", apiUrl, token, scope, depositId, periodParams],
+    queryFn: async () => (await apiRequest(apiUrl, `${scope === "deposit" ? `/api/fixeddeposits/${encodeURIComponent(depositId)}/accruals` : "/api/accruals"}?${periodParams}`, {}, token)).data,
     enabled: !!token && (scope === "all" || !!depositId),
     retry: false,
   })
@@ -465,6 +477,14 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
     return rows.filter((item) => JSON.stringify(item).toLowerCase().includes(term))
   }, [rows, search])
   const columns = scope === "deposit" ? DEPOSIT_ACCRUAL_COLUMNS : moduleMeta.accruals.columns
+
+  const scheduleQuery = useQuery({
+    queryKey: ["accrual-schedule", apiUrl, token, scheduleDepositId],
+    queryFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(scheduleDepositId || "")}/accruals`, {}, token)).data,
+    enabled: !!token && !!scheduleDepositId,
+    retry: false,
+  })
+  const scheduleRows = useMemo(() => withReceivedFlag(unwrapCollection(scheduleQuery.data)), [scheduleQuery.data])
 
   const receiveMutation = useMutation({
     mutationFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(receivingDepositId || "")}/profit/receive`, { method: "POST", body: JSON.stringify({ received_date: toDMY(receiveDate) }) }, token)).data,
@@ -482,11 +502,22 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
   }
   function handleSelectAccrual(id: string) {
     const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined
+    if (!record) return
+    const rowDepositId = scope === "deposit" ? depositId : String(getField(record, "fixed_deposit_id") || "")
+    if (!rowDepositId) return
+    const depositRecord = scope === "deposit"
+      ? deposits.find((item) => getId(item) === depositId) as Record<string, unknown> | undefined
+      : (getField(record, "fixed_deposit") as Record<string, unknown> | undefined)
+    setScheduleDepositLabel(String(depositRecord?.deposit_number || rowDepositId))
+    setScheduleDepositId(rowDepositId)
+  }
+  function handleSelectScheduleRow(id: string) {
+    const record = scheduleRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined
     const journalEntryId = record?.journal_entry_id ? String(record.journal_entry_id) : ""
     if (journalEntryId) onOpenPosting(journalEntryId)
   }
 
-  return <section><PageHeader title="Accruals" description="Review accrued investment profit, either across all deposits or for a single one. Accrued profit is distinct from profit received." actions={<>{operationFor.accruals.map((operation) => <button key={operation.label} className="secondary-button" disabled={!token} onClick={() => onOperation(operation)}>{operation.label}</button>)}</>} />
+  return <section><PageHeader title="Accruals" description="Review accrued investment profit, either across all deposits or for a single one. Accrued profit is distinct from profit received. Accruals are calculated and posted on a monthly basis, so the period filter defaults to the current month." actions={<>{operationFor.accruals.map((operation) => <button key={operation.label} className="secondary-button" disabled={!token} onClick={() => onOperation(operation)}>{operation.label}</button>)}</>} />
     {output !== null && <OutputNotice data={output} />}
     <div className="workflow-card" style={{ marginBottom: 14 }}>
       <div className="panel-title"><strong>Scope</strong><span>Choose which accrual history to view</span></div>
@@ -496,9 +527,16 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
       </div>
       {scope === "deposit" && <label className="field-label" style={{ marginTop: 12 }}>Fixed deposit<select value={depositId} disabled={!token} onChange={(event) => setDepositId(event.target.value)}><option value="">Select fixed deposit</option>{deposits.map((item, index) => <option key={getId(item) || index} value={getId(item)}>{displayValue((item as Record<string, unknown>).deposit_number || getId(item) || `Record ${index + 1}`)}</option>)}</select></label>}
     </div>
+    <div className="workflow-card" style={{ marginBottom: 14 }}>
+      <div className="panel-title"><strong>Period</strong><span>Accruals are posted monthly, so this defaults to the current month</span></div>
+      <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, maxWidth: "none" }}>
+        <label className="field-label" style={{ minWidth: 160 }}>Start date<input type="date" value={startDate} disabled={!token} onChange={(event) => setStartDate(event.target.value)} /></label>
+        <label className="field-label" style={{ minWidth: 160 }}>End date<input type="date" value={endDate} disabled={!token} onChange={(event) => setEndDate(event.target.value)} /></label>
+      </div>
+    </div>
     <section className="data-panel">
-      <div className="panel-toolbar"><div className="panel-title"><strong>Accrual register</strong><span>{accrualsQuery.isLoading ? "Loading records" : `${filteredRows.length} of ${rows.length} records`}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void accrualsQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
-      {scope === "deposit" && !depositId ? <EmptyState title="Select a fixed deposit" description="Choose a fixed deposit above to view its accrual history." /> : accrualsQuery.isLoading ? <TableSkeleton /> : accrualsQuery.error ? <ErrorState message={readError(accrualsQuery.error)} onRetry={() => accrualsQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={columns} onSelect={handleSelectAccrual} renderActions={renderReceiveAction} /> : <EmptyState title="No accruals returned" description={rows.length ? "No accruals match your search." : "The API returned no accrual records matching this view."} />}
+      <div className="panel-toolbar"><div className="panel-title"><strong>Accrual register</strong><span>{accrualsQuery.isLoading ? "Loading records" : `${filteredRows.length} of ${rows.length} records`} · {startDate} to {endDate}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void accrualsQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
+      {scope === "deposit" && !depositId ? <EmptyState title="Select a fixed deposit" description="Choose a fixed deposit above to view its accrual history." /> : accrualsQuery.isLoading ? <TableSkeleton /> : accrualsQuery.error ? <ErrorState message={readError(accrualsQuery.error)} onRetry={() => accrualsQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={columns} onSelect={handleSelectAccrual} renderActions={renderReceiveAction} /> : <EmptyState title="No accruals returned" description={rows.length ? "No accruals match your search or period." : "The API returned no accrual records matching this view."} />}
     </section>
     {receivingDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !receiveMutation.isPending) setReceivingDepositId(null) }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="receive-modal-title">
@@ -507,6 +545,15 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
         <label className="field-label">Received date<input type="date" value={receiveDate} onChange={(event) => setReceiveDate(event.target.value)} /></label>
         {receiveMutation.error && <ErrorNotice message={readError(receiveMutation.error)} />}
         <div className="modal-footer"><button className="secondary-button" onClick={() => setReceivingDepositId(null)} disabled={receiveMutation.isPending}>Cancel</button><button className="primary-button" disabled={receiveMutation.isPending} onClick={() => receiveMutation.mutate()}>{receiveMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{receiveMutation.isPending ? "Processing" : "Confirm receipt"}</button></div>
+      </section>
+    </div>}
+    {scheduleDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setScheduleDepositId(null) }}>
+      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+        <div className="modal-header"><div><span className="eyebrow">Accrual schedule</span><h2 id="schedule-modal-title">Monthly accrual schedule — {scheduleDepositLabel}</h2></div><button className="icon-button" onClick={() => setScheduleDepositId(null)} aria-label="Close dialog"><X size={18} /></button></div>
+        <p className="modal-description">Every monthly accrual period recorded for this deposit, most recent first. Click a row to see the posting behind it.</p>
+        {scheduleQuery.isLoading ? <div className="detail-loading"><LoaderCircle className="spin" size={18} />Loading accrual schedule…</div>
+          : scheduleQuery.error ? <ErrorNotice message={readError(scheduleQuery.error)} />
+          : scheduleRows.length ? <DataTable rows={scheduleRows} columns={DEPOSIT_ACCRUAL_COLUMNS} onSelect={handleSelectScheduleRow} /> : <EmptyState title="No accrual periods recorded" description="This deposit has no accrual history yet." />}
       </section>
     </div>}
   </section>
@@ -1180,32 +1227,199 @@ function usePeriodRangePicker(apiUrl: string, token: string | null) {
   </div>
   return { picker, queryParams, periodId, startDate, endDate }
 }
+type PnlGranularity = "monthly" | "quarterly" | "annual" | "custom"
+type PnlCompareMode = "none" | "previous" | "last_year"
+function quarterOfMonth(month: number) { return Math.floor(month / 3) + 1 }
+function pad2(value: number) { return String(value).padStart(2, "0") }
+function toDMYFromDate(date: Date) { return `${pad2(date.getDate())}-${pad2(date.getMonth() + 1)}-${date.getFullYear()}` }
+function granularityRange(granularity: "monthly" | "quarterly" | "annual", year: number, unit: number): { start: Date; end: Date; label: string } {
+  if (granularity === "monthly") {
+    const start = new Date(year, unit, 1)
+    const end = new Date(year, unit + 1, 0)
+    return { start, end, label: start.toLocaleString("en-US", { month: "long", year: "numeric" }) }
+  }
+  if (granularity === "quarterly") {
+    const start = new Date(year, (unit - 1) * 3, 1)
+    const end = new Date(year, unit * 3, 0)
+    return { start, end, label: `Q${unit} ${year}` }
+  }
+  return { start: new Date(year, 0, 1), end: new Date(year, 11, 31), label: String(year) }
+}
+function shiftGranularityUnit(granularity: "monthly" | "quarterly" | "annual", year: number, unit: number, delta: number): { year: number; unit: number } {
+  if (granularity === "monthly") {
+    let m = unit + delta, y = year
+    while (m < 0) { m += 12; y -= 1 }
+    while (m > 11) { m -= 12; y += 1 }
+    return { year: y, unit: m }
+  }
+  if (granularity === "quarterly") {
+    let q = unit + delta, y = year
+    while (q < 1) { q += 4; y -= 1 }
+    while (q > 4) { q -= 4; y += 1 }
+    return { year: y, unit: q }
+  }
+  return { year: year + delta, unit }
+}
 function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
-  const { picker, queryParams, periodId, startDate, endDate } = usePeriodRangePicker(apiUrl, token)
-  const pnlQuery = useQuery({ queryKey: ["profit-and-loss", apiUrl, token, queryParams], queryFn: async () => (await apiRequest(apiUrl, `/api/profitandloss?${queryParams}`, {}, token)).data, enabled: !!token, retry: false })
+  const now = new Date()
+  const [granularity, setGranularity] = useState<PnlGranularity>("monthly")
+  const [year, setYear] = useState(now.getFullYear())
+  const [unit, setUnit] = useState(now.getMonth())
+  const [compareMode, setCompareMode] = useState<PnlCompareMode>("none")
+  const customPicker = usePeriodRangePicker(apiUrl, token)
+
+  function changeGranularity(next: PnlGranularity) {
+    setGranularity(next)
+    setYear(now.getFullYear())
+    if (next === "monthly") setUnit(now.getMonth())
+    else if (next === "quarterly") setUnit(quarterOfMonth(now.getMonth()))
+    else setUnit(0)
+  }
+
+  const current = granularity === "custom" ? null : granularityRange(granularity, year, unit)
+  const currentParams = granularity === "custom" || !current
+    ? customPicker.queryParams
+    : `start_date=${encodeURIComponent(toDMYFromDate(current.start))}&end_date=${encodeURIComponent(toDMYFromDate(current.end))}`
+
+  const isComparing = granularity !== "custom" && compareMode !== "none"
+  const comparisonUnit = !isComparing ? null
+    : compareMode === "previous" ? shiftGranularityUnit(granularity as "monthly" | "quarterly" | "annual", year, unit, -1)
+    : { year: year - 1, unit }
+  const comparisonRange = comparisonUnit && granularity !== "custom" ? granularityRange(granularity, comparisonUnit.year, comparisonUnit.unit) : null
+  const comparisonParams = comparisonRange ? `start_date=${encodeURIComponent(toDMYFromDate(comparisonRange.start))}&end_date=${encodeURIComponent(toDMYFromDate(comparisonRange.end))}` : ""
+
+  const pnlQuery = useQuery({ queryKey: ["profit-and-loss", apiUrl, token, currentParams], queryFn: async () => (await apiRequest(apiUrl, `/api/profitandloss?${currentParams}`, {}, token)).data, enabled: !!token, retry: false })
+  const comparisonQuery = useQuery({ queryKey: ["profit-and-loss-comparison", apiUrl, token, comparisonParams], queryFn: async () => (await apiRequest(apiUrl, `/api/profitandloss?${comparisonParams}`, {}, token)).data, enabled: !!token && !!comparisonParams, retry: false })
+
   const payload = pnlQuery.data as Record<string, unknown> | undefined
   const statements = (payload?.statements as Record<string, unknown>[] | null | undefined) || []
+  const comparisonPayload = comparisonQuery.data as Record<string, unknown> | undefined
+  const comparisonStatements = (comparisonPayload?.statements as Record<string, unknown>[] | null | undefined) || []
+
+  const currencies = useMemo(() => {
+    const set = new Set<string>()
+    statements.forEach((s) => set.add(String(s.currency || "")))
+    if (isComparing) comparisonStatements.forEach((s) => set.add(String(s.currency || "")))
+    return Array.from(set)
+  }, [statements, comparisonStatements, isComparing])
+
+  const unitNoun = granularity === "monthly" ? "month" : granularity === "quarterly" ? "quarter" : "year"
 
   return <section>
     <PageHeader title="Profit & loss" description="Income and expenses aggregated across every portfolio for the chosen period, and the net income they produce." />
-    {picker}
+    <div className="workflow-card" style={{ marginBottom: 14 }}>
+      <div className="panel-title"><strong>Period</strong><span>Choose how to view this statement</span></div>
+      <div className="api-presets" style={{ marginBottom: granularity === "custom" ? 0 : 12 }}>
+        {(["monthly", "quarterly", "annual", "custom"] as PnlGranularity[]).map((g) => <button key={g} className="preset-option" onClick={() => changeGranularity(g)}><span className={granularity === g ? "radio-dot selected" : "radio-dot"} /><span><b>{titleCase(g)}</b></span></button>)}
+      </div>
+      {granularity === "custom" ? customPicker.picker : (
+        <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, alignItems: "center", maxWidth: "none" }}>
+          <button className="secondary-button compact" aria-label={`Previous ${unitNoun}`} onClick={() => { const shifted = shiftGranularityUnit(granularity, year, unit, -1); setYear(shifted.year); setUnit(shifted.unit) }}><ChevronLeft size={15} /></button>
+          <strong style={{ minWidth: 150, textAlign: "center" }}>{current?.label}</strong>
+          <button className="secondary-button compact" aria-label={`Next ${unitNoun}`} onClick={() => { const shifted = shiftGranularityUnit(granularity, year, unit, 1); setYear(shifted.year); setUnit(shifted.unit) }}><ChevronRight size={15} /></button>
+          <label className="field-label" style={{ minWidth: 240, marginLeft: "auto" }}>Compare to<select value={compareMode} onChange={(event) => setCompareMode(event.target.value as PnlCompareMode)}>
+            <option value="none">No comparison</option>
+            <option value="previous">Previous {unitNoun}</option>
+            <option value="last_year">Same {unitNoun} last year</option>
+          </select></label>
+        </div>
+      )}
+    </div>
     {pnlQuery.isLoading ? <div className="detail-loading"><LoaderCircle className="spin" size={18} />Loading profit & loss…</div>
       : pnlQuery.error ? <ErrorState message={readError(pnlQuery.error)} onRetry={() => pnlQuery.refetch()} apiUrl={apiUrl} />
-      : statements.length ? statements.map((statement, index) => {
-        const currency = String(statement.currency || "")
-        const income = ((statement.income as Record<string, unknown>[] | null | undefined) || []).map((line) => ({ ...line, balance: line.amount }))
-        const expenses = ((statement.expenses as Record<string, unknown>[] | null | undefined) || []).map((line) => ({ ...line, balance: line.amount }))
-        return <div key={currency || index} style={{ marginBottom: 20 }}>
-          <div className="metrics-grid" style={{ marginBottom: 14 }}>
-            <article className="metric-card"><div className="metric-top"><span>Total income ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement.total_income)}</strong></article>
-            <article className="metric-card"><div className="metric-top"><span>Total expenses ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement.total_expenses)}</strong></article>
-            <article className="metric-card"><div className="metric-top"><span>Net income ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement.net_income)}</strong></article>
-          </div>
-          <BalanceSheetSection title="Income" lines={income} total={statement.total_income} />
-          <BalanceSheetSection title="Expenses" lines={expenses} total={statement.total_expenses} />
-        </div>
+      : currencies.length ? currencies.map((currency) => {
+        const statement = statements.find((s) => String(s.currency || "") === currency)
+        const comparisonStatement = isComparing ? comparisonStatements.find((s) => String(s.currency || "") === currency) : undefined
+        return <ProfitAndLossCurrencyBlock key={currency} currency={currency} statement={statement} comparisonStatement={comparisonStatement} isComparing={isComparing} comparisonLabel={comparisonRange?.label} comparisonLoading={comparisonQuery.isLoading} />
       }) : <EmptyState title="No income or expense activity" description="No income or expense postings fall within this period." />}
-    {!periodId && <p className="field-hint" style={{ marginTop: -6 }}>Showing {startDate} to {endDate}.</p>}
+    {granularity === "custom" && !customPicker.periodId && <p className="field-hint" style={{ marginTop: -6 }}>Showing {customPicker.startDate} to {customPicker.endDate}.</p>}
+  </section>
+}
+function ProfitAndLossCurrencyBlock({ currency, statement, comparisonStatement, isComparing, comparisonLabel, comparisonLoading }: { currency: string; statement?: Record<string, unknown>; comparisonStatement?: Record<string, unknown>; isComparing: boolean; comparisonLabel?: string; comparisonLoading: boolean }) {
+  const curIncome = (statement?.income as Record<string, unknown>[] | null | undefined) || []
+  const curExpenses = (statement?.expenses as Record<string, unknown>[] | null | undefined) || []
+
+  if (!isComparing) {
+    const income = curIncome.map((line) => ({ ...line, balance: line.amount }))
+    const expenses = curExpenses.map((line) => ({ ...line, balance: line.amount }))
+    return <div style={{ marginBottom: 20 }}>
+      <div className="metrics-grid" style={{ marginBottom: 14 }}>
+        <article className="metric-card"><div className="metric-top"><span>Total income ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement?.total_income)}</strong></article>
+        <article className="metric-card"><div className="metric-top"><span>Total expenses ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement?.total_expenses)}</strong></article>
+        <article className="metric-card"><div className="metric-top"><span>Net income ({currency})</span><div className="metric-icon"><LineChart size={17} /></div></div><strong>{formatAmount(statement?.net_income)}</strong></article>
+      </div>
+      <BalanceSheetSection title="Income" lines={income} total={statement?.total_income} />
+      <BalanceSheetSection title="Expenses" lines={expenses} total={statement?.total_expenses} />
+    </div>
+  }
+
+  const cmpIncome = (comparisonStatement?.income as Record<string, unknown>[] | null | undefined) || []
+  const cmpExpenses = (comparisonStatement?.expenses as Record<string, unknown>[] | null | undefined) || []
+
+  return <div style={{ marginBottom: 20 }}>
+    <div className="metrics-grid" style={{ marginBottom: 14 }}>
+      <ComparisonMetricCard label={`Total income (${currency})`} current={statement?.total_income} comparison={comparisonStatement?.total_income} />
+      <ComparisonMetricCard label={`Total expenses (${currency})`} current={statement?.total_expenses} comparison={comparisonStatement?.total_expenses} />
+      <ComparisonMetricCard label={`Net income (${currency})`} current={statement?.net_income} comparison={comparisonStatement?.net_income} />
+    </div>
+    <ProfitAndLossComparisonSection title="Income" currentLines={curIncome} comparisonLines={cmpIncome} currentTotal={statement?.total_income} comparisonTotal={comparisonStatement?.total_income} comparisonLabel={comparisonLabel} comparisonLoading={comparisonLoading} />
+    <ProfitAndLossComparisonSection title="Expenses" currentLines={curExpenses} comparisonLines={cmpExpenses} currentTotal={statement?.total_expenses} comparisonTotal={comparisonStatement?.total_expenses} comparisonLabel={comparisonLabel} comparisonLoading={comparisonLoading} />
+  </div>
+}
+function ComparisonMetricCard({ label, current, comparison }: { label: string; current: unknown; comparison: unknown }) {
+  const curNum = toNumber(current)
+  const cmpNum = toNumber(comparison)
+  const change = curNum - cmpNum
+  const pct = cmpNum !== 0 ? (change / Math.abs(cmpNum)) * 100 : null
+  const positive = change >= 0
+  return <article className="metric-card">
+    <div className="metric-top"><span>{label}</span><div className="metric-icon"><LineChart size={17} /></div></div>
+    <strong>{formatAmount(current)}</strong>
+    <span className="metric-note" style={{ color: positive ? "#2d766b" : "#c0392b" }}>{positive ? "▲" : "▼"} {formatAmount(Math.abs(change))} ({pct === null ? "—" : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`}) vs {formatAmount(comparison)}</span>
+  </article>
+}
+function ProfitAndLossComparisonSection({ title, currentLines, comparisonLines, currentTotal, comparisonTotal, comparisonLabel, comparisonLoading }: { title: string; currentLines: Record<string, unknown>[]; comparisonLines: Record<string, unknown>[]; currentTotal: unknown; comparisonTotal: unknown; comparisonLabel?: string; comparisonLoading: boolean }) {
+  const byCode = new Map<string, { code: string; name: string; current: number; comparison: number }>()
+  currentLines.forEach((line) => { const code = String(line.account_code || ""); byCode.set(code, { code, name: String(line.account_name || ""), current: toNumber(line.amount), comparison: 0 }) })
+  comparisonLines.forEach((line) => {
+    const code = String(line.account_code || "")
+    const existing = byCode.get(code)
+    if (existing) existing.comparison = toNumber(line.amount)
+    else byCode.set(code, { code, name: String(line.account_name || ""), current: 0, comparison: toNumber(line.amount) })
+  })
+  const rows = Array.from(byCode.values()).sort((a, b) => a.code.localeCompare(b.code))
+  const totalCurrent = toNumber(currentTotal)
+  const totalComparison = toNumber(comparisonTotal)
+  const totalChange = totalCurrent - totalComparison
+  const totalPct = totalComparison !== 0 ? (totalChange / Math.abs(totalComparison)) * 100 : null
+
+  return <section className="data-panel" style={{ marginBottom: 14 }}>
+    <div className="panel-toolbar"><div className="panel-title"><strong>{title}</strong><span>{rows.length} account{rows.length === 1 ? "" : "s"}{comparisonLabel ? ` · vs ${comparisonLabel}` : ""}</span></div></div>
+    {rows.length ? <div className="table-scroll"><table>
+      <thead><tr><th /><th>Account</th><th style={{ textAlign: "right" }}>Current</th><th style={{ textAlign: "right" }}>{comparisonLoading ? "Loading…" : comparisonLabel || "Comparison"}</th><th style={{ textAlign: "right" }}>Change</th><th style={{ textAlign: "right" }}>Change %</th></tr></thead>
+      <tbody>
+        {rows.map((row) => {
+          const change = row.current - row.comparison
+          const pct = row.comparison !== 0 ? (change / Math.abs(row.comparison)) * 100 : null
+          const positive = change >= 0
+          return <tr key={row.code}>
+            <td style={{ color: "#89959d", fontSize: 10, width: 70 }}>{row.code}</td>
+            <td>{row.name}</td>
+            <td style={{ textAlign: "right", fontWeight: 600 }}>{formatAmount(row.current)}</td>
+            <td style={{ textAlign: "right" }}>{formatAmount(row.comparison)}</td>
+            <td style={{ textAlign: "right", color: positive ? "#2d766b" : "#c0392b" }}>{positive ? "+" : ""}{formatAmount(change)}</td>
+            <td style={{ textAlign: "right", color: positive ? "#2d766b" : "#c0392b" }}>{pct === null ? "—" : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`}</td>
+          </tr>
+        })}
+        <tr className="table-totals-row">
+          <td /><td>Total {title.toLowerCase()}</td>
+          <td style={{ textAlign: "right" }}>{formatAmount(totalCurrent)}</td>
+          <td style={{ textAlign: "right" }}>{formatAmount(totalComparison)}</td>
+          <td style={{ textAlign: "right" }}>{totalChange >= 0 ? "+" : ""}{formatAmount(totalChange)}</td>
+          <td style={{ textAlign: "right" }}>{totalPct === null ? "—" : `${totalPct >= 0 ? "+" : ""}${totalPct.toFixed(1)}%`}</td>
+        </tr>
+      </tbody>
+    </table></div> : <EmptyState title={`No ${title.toLowerCase()}`} description={`No ${title.toLowerCase()} fall within either period.`} />}
   </section>
 }
 function CashFlowPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
