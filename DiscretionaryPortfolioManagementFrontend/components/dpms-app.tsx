@@ -151,9 +151,6 @@ export function DpmsApp() {
   const [operationOutput, setOperationOutput] = useState<unknown>(null)
   const [activeGroups, setActiveGroups] = useState<Record<string, boolean>>({ "Overview": true, "Relationship management": true, "Investment management": true, "Accounting": true, "Administration": true })
   const [mobileNav, setMobileNav] = useState(false)
-  const [file, setFile] = useState<File | null>(null)
-  const [linesFile, setLinesFile] = useState<File | null>(null)
-  const [portfolioId, setPortfolioId] = useState("")
   const [portfolioDetailId, setPortfolioDetailId] = useState("")
 
   useEffect(() => {
@@ -180,14 +177,6 @@ export function DpmsApp() {
     if (!term) return rows
     return rows.filter((item) => JSON.stringify(item).toLowerCase().includes(term))
   }, [rows, search])
-
-  const portfolioPickerQuery = useQuery({
-    queryKey: ["portfolios-for-picker", apiUrl, token],
-    queryFn: async () => (await apiRequest(apiUrl, "/api/getportfolios", {}, token)).data,
-    enabled: !!token && active === "opening-balances",
-    retry: false,
-  })
-  const portfolioOptions = useMemo(() => unwrapCollection(portfolioPickerQuery.data), [portfolioPickerQuery.data])
 
   const dashboardQueries = useQuery({
     queryKey: ["dashboard-lists", apiUrl, token],
@@ -314,40 +303,6 @@ export function DpmsApp() {
     setFormError("")
     mutation.mutate({ path: current.creates || "", method: "POST", body })
   }
-  async function downloadTemplateFrom(path: string, fallbackName: string) {
-    if (!token) return
-    setFormError("")
-    try {
-      const response = await fetch(`${normalizeBaseUrl(apiUrl)}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-      if (!response.ok) throw new Error(`Template request failed (${response.status}).`)
-      const blob = await response.blob()
-      const disposition = response.headers.get("content-disposition") || ""
-      const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1] || fallbackName
-      const url = URL.createObjectURL(blob)
-      const anchor = document.createElement("a")
-      anchor.href = url
-      anchor.download = decodeURIComponent(filename.replaceAll('"', ""))
-      anchor.click()
-      URL.revokeObjectURL(url)
-    } catch (error) { setFormError(readError(error)) }
-  }
-  function downloadTemplate() { void downloadTemplateFrom("/api/openingbalances/template", "opening-balances-template") }
-  function downloadLinesTemplate() { void downloadTemplateFrom("/api/openingbalancelines/template", "opening-balance-lines-template") }
-  function uploadBalances() {
-    if (!token) return
-    if (!portfolioId || !file) { setFormError("Select a portfolio and completed template file."); return }
-    const body = new FormData()
-    body.append("file", file)
-    mutation.mutate({ path: `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalances`, method: "POST", body, multipart: true })
-  }
-  function uploadLines() {
-    if (!token) return
-    if (!portfolioId || !linesFile) { setFormError("Select a portfolio and completed lines file."); return }
-    const body = new FormData()
-    body.append("file", linesFile)
-    mutation.mutate({ path: `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalancelines`, method: "POST", body, multipart: true })
-  }
-
   if (authMode) return <AuthScreen authMode={authMode} setAuthMode={(mode) => { setAuthError(""); setAuthNotice(""); setAuthMode(mode) }} authEmail={authEmail} setAuthEmail={setAuthEmail} authPassword={authPassword} setAuthPassword={setAuthPassword} signupName={signupName} setSignupName={setSignupName} error={authError} notice={authNotice} pending={authMutation.isPending} onPreview={enterPreview} onSubmit={() => { setAuthError(""); setAuthNotice(""); if (!authEmail || !authPassword || (authMode === "signup" && !signupName)) { setAuthError("Complete all required fields."); return } authMutation.mutate() }} />
 
   return (
@@ -369,7 +324,7 @@ export function DpmsApp() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active === "dashboard" ? "Overview" : active === "portfolio-detail" ? "Portfolio details" : current.label}</strong></div></div><div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search the current view" placeholder="Search records..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>/</kbd></label><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><div className="user-menu"><div className="user-avatar">{userName.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>{userName}</strong><span>{previewMode ? "Read-only preview" : "Investment operations"}</span></div><button onClick={previewMode ? exitPreview : logout} className="logout-button" title={previewMode ? "Exit preview" : "Sign out"} aria-label={previewMode ? "Exit preview" : "Sign out"}><LogOut size={17} /></button></div></div></header>
         <div className="page-content">
           {previewMode && <div className="notice-banner preview-mode-banner" role="status"><div className="notice-icon"><ShieldCheck size={18} /></div><div><strong>Read-only screen preview</strong><span>No API URL or sign-in is needed to navigate. Live records and actions require an authenticated backend connection.</span></div><button onClick={exitPreview}>Exit preview <ArrowRight size={15} /></button></div>}
-          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <section><PageHeader title="Opening balances" description="Import existing investment records using the backend-provided template." /><div className="workflow-card"><div className="workflow-steps"><span className="step-active">1 <b>Select portfolio</b></span><span>2 <b>Download template</b></span><span>3 <b>Upload file</b></span></div><div className="workflow-form"><label className="field-label">Portfolio<select value={portfolioId} disabled={!token} onChange={(event) => setPortfolioId(event.target.value)}><option value="">Select portfolio</option>{portfolioOptions.map((item, index) => { const row = item as Record<string, unknown>; const id = String(row.id || ""); return <option key={id || index} value={id}>{displayValue(row.portfolio_code)} — {displayValue(row.name)}</option> })}</select>{portfolioPickerQuery.error && <span className="field-hint">Could not load portfolios: {readError(portfolioPickerQuery.error)}</span>}</label><button className="secondary-button" disabled={!token} onClick={downloadTemplate}><Download size={16} />Download template</button><label className="file-drop"><FileSpreadsheet size={22} /><strong>{file ? file.name : "Choose completed template"}</strong><span>{file ? `${(file.size / 1024).toFixed(1)} KB` : "Excel or CSV file provided by your backend"}</span><input type="file" accept=".xlsx,.csv" disabled={!token} onChange={(event) => setFile(event.target.files?.[0] || null)} /></label><button className="primary-button" disabled={!token || mutation.isPending} onClick={uploadBalances}>{mutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}Confirm upload</button></div>{formError && <ErrorNotice message={formError} />}{operationOutput !== null && <OutputNotice data={operationOutput} />}</div><div className="workflow-card" style={{ marginTop: 16 }}><div className="panel-title"><strong>Opening balance lines (cutover)</strong><span>Post a portfolio's opening trial balance — profit already earned on holdings (not yet received) and its custody cash balance — as a single balanced journal entry</span></div><div className="workflow-form"><button className="secondary-button" disabled={!token} onClick={downloadLinesTemplate}><Download size={16} />Download lines template</button><label className="file-drop"><FileSpreadsheet size={22} /><strong>{linesFile ? linesFile.name : "Choose completed lines file"}</strong><span>{linesFile ? `${(linesFile.size / 1024).toFixed(1)} KB` : "CSV or XLSX: account_code, holding_id, currency, debit, credit, description"}</span><input type="file" accept=".xlsx,.csv" disabled={!token} onChange={(event) => setLinesFile(event.target.files?.[0] || null)} /></label><button className="primary-button" disabled={!token || mutation.isPending} onClick={uploadLines}>{mutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}Post opening balance lines</button></div></div></section> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "charges" ? <PortfolioChargesPage apiUrl={apiUrl} token={token} /> : active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
+          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "charges" ? <PortfolioChargesPage apiUrl={apiUrl} token={token} /> : active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
             <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => setSearch("")}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
@@ -555,6 +510,150 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
       </section>
     </div>}
   </section>
+}
+function OpeningBalancesPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
+  const [portfolioId, setPortfolioId] = useState("")
+  const [file, setFile] = useState<File | null>(null)
+  const [linesFile, setLinesFile] = useState<File | null>(null)
+  const [depositsError, setDepositsError] = useState("")
+  const [linesError, setLinesError] = useState("")
+  const [uploadOutput, setUploadOutput] = useState<unknown>(null)
+  const [linesUploadOutput, setLinesUploadOutput] = useState<unknown>(null)
+
+  const portfolioPickerQuery = useQuery({ queryKey: ["portfolios-for-picker", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getportfolios", {}, token)).data, enabled: !!token, retry: false })
+  const portfolioOptions = useMemo(() => unwrapCollection(portfolioPickerQuery.data), [portfolioPickerQuery.data])
+
+  async function downloadTemplateFrom(path: string, fallbackName: string) {
+    if (!token) return
+    try {
+      const response = await fetch(`${normalizeBaseUrl(apiUrl)}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+      if (!response.ok) throw new Error(`Template request failed (${response.status}).`)
+      const blob = await response.blob()
+      const disposition = response.headers.get("content-disposition") || ""
+      const filename = disposition.match(/filename\*?=(?:UTF-8''|\")?([^;\"]+)/i)?.[1] || fallbackName
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement("a")
+      anchor.href = url
+      anchor.download = decodeURIComponent(filename.replaceAll('"', ""))
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch (error) { setDepositsError(readError(error)) }
+  }
+  function downloadTemplate() { void downloadTemplateFrom("/api/openingbalances/template", "opening-balances-template") }
+  function downloadLinesTemplate() { void downloadTemplateFrom("/api/openingbalancelines/template", "opening-balance-lines-template") }
+
+  const previewMutation = useMutation({
+    mutationFn: async () => {
+      const body = new FormData()
+      body.append("file", file!)
+      return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalances/preview`, { method: "POST", body }, token)).data
+    },
+    onError: (error) => setDepositsError(readError(error)),
+    onSuccess: () => setDepositsError(""),
+  })
+  const uploadMutation = useMutation({
+    mutationFn: async () => {
+      const body = new FormData()
+      body.append("file", file!)
+      return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalances`, { method: "POST", body }, token)).data
+    },
+    onSuccess: (result) => { setUploadOutput(result); setDepositsError("") },
+    onError: (error) => setDepositsError(readError(error)),
+  })
+  const previewLinesMutation = useMutation({
+    mutationFn: async () => {
+      const body = new FormData()
+      body.append("file", linesFile!)
+      return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalancelines/preview`, { method: "POST", body }, token)).data
+    },
+    onError: (error) => setLinesError(readError(error)),
+    onSuccess: () => setLinesError(""),
+  })
+  const uploadLinesMutation = useMutation({
+    mutationFn: async () => {
+      const body = new FormData()
+      body.append("file", linesFile!)
+      return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalancelines`, { method: "POST", body }, token)).data
+    },
+    onSuccess: (result) => { setLinesUploadOutput(result); setLinesError("") },
+    onError: (error) => setLinesError(readError(error)),
+  })
+
+  const preview = previewMutation.data as Record<string, unknown> | undefined
+  const previewRows = (preview?.rows as Record<string, unknown>[] | null | undefined) || []
+  const linesPreview = previewLinesMutation.data as Record<string, unknown> | undefined
+  const linesPreviewRows = (linesPreview?.rows as Record<string, unknown>[] | null | undefined) || []
+
+  return <section>
+    <PageHeader title="Opening balances" description="Import existing investment records using the backend-provided template." />
+    <div className="workflow-card">
+      <div className="panel-title"><strong>Fixed deposit placements</strong><span>Bulk-create historical fixed deposit placements for a portfolio from an uploaded template</span></div>
+      <div className="workflow-steps"><span className="step-active">1 <b>Select portfolio</b></span><span>2 <b>Download template</b></span><span>3 <b>Preview &amp; upload</b></span></div>
+      <div className="workflow-form">
+        <label className="field-label">Portfolio<select value={portfolioId} disabled={!token} onChange={(event) => { setPortfolioId(event.target.value); previewMutation.reset() }}><option value="">Select portfolio</option>{portfolioOptions.map((item, index) => { const row = item as Record<string, unknown>; const id = String(row.id || ""); return <option key={id || index} value={id}>{displayValue(row.portfolio_code)} — {displayValue(row.name)}</option> })}</select>{portfolioPickerQuery.error && <span className="field-hint">Could not load portfolios: {readError(portfolioPickerQuery.error)}</span>}</label>
+        <button className="secondary-button" disabled={!token} onClick={downloadTemplate}><Download size={16} />Download template</button>
+        <label className="file-drop"><FileSpreadsheet size={22} /><strong>{file ? file.name : "Choose completed template"}</strong><span>{file ? `${(file.size / 1024).toFixed(1)} KB` : "Excel or CSV file provided by your backend"}</span><input type="file" accept=".xlsx,.csv" disabled={!token} onChange={(event) => { setFile(event.target.files?.[0] || null); previewMutation.reset(); setUploadOutput(null) }} /></label>
+        <div className="table-actions">
+          <button className="secondary-button" disabled={!token || !portfolioId || !file || previewMutation.isPending} onClick={() => previewMutation.mutate()}>{previewMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <Search size={16} />}Preview</button>
+          <button className="primary-button" disabled={!token || !portfolioId || !file || uploadMutation.isPending} onClick={() => uploadMutation.mutate()}>{uploadMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}Confirm upload</button>
+        </div>
+      </div>
+      {depositsError && <ErrorNotice message={depositsError} />}
+      {preview && <OpeningBalancesPreviewTable preview={preview} rows={previewRows} />}
+      {uploadOutput !== null && <OutputNotice data={uploadOutput} />}
+    </div>
+    <div className="workflow-card" style={{ marginTop: 16 }}>
+      <div className="panel-title"><strong>Opening balance lines (cutover)</strong><span>Post a portfolio's opening trial balance — profit already earned on holdings (not yet received) and its custody cash balance — as a single balanced journal entry</span></div>
+      <div className="workflow-form">
+        <button className="secondary-button" disabled={!token} onClick={downloadLinesTemplate}><Download size={16} />Download lines template</button>
+        <label className="file-drop"><FileSpreadsheet size={22} /><strong>{linesFile ? linesFile.name : "Choose completed lines file"}</strong><span>{linesFile ? `${(linesFile.size / 1024).toFixed(1)} KB` : "CSV or XLSX: account_code, holding_id, currency, debit, credit, description"}</span><input type="file" accept=".xlsx,.csv" disabled={!token} onChange={(event) => { setLinesFile(event.target.files?.[0] || null); previewLinesMutation.reset(); setLinesUploadOutput(null) }} /></label>
+        <div className="table-actions">
+          <button className="secondary-button" disabled={!token || !portfolioId || !linesFile || previewLinesMutation.isPending} onClick={() => previewLinesMutation.mutate()}>{previewLinesMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <Search size={16} />}Preview</button>
+          <button className="primary-button" disabled={!token || !portfolioId || !linesFile || uploadLinesMutation.isPending} onClick={() => uploadLinesMutation.mutate()}>{uploadLinesMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} />}Post opening balance lines</button>
+        </div>
+      </div>
+      {linesError && <ErrorNotice message={linesError} />}
+      {linesPreview && <OpeningBalanceLinesPreviewTable preview={linesPreview} rows={linesPreviewRows} />}
+      {linesUploadOutput !== null && <OutputNotice data={linesUploadOutput} />}
+    </div>
+  </section>
+}
+function OpeningBalancesPreviewTable({ preview, rows }: { preview: Record<string, unknown>; rows: Record<string, unknown>[] }) {
+  const headers = (preview.headers as string[] | undefined) || []
+  return <div className="data-panel" style={{ marginTop: 14 }}>
+    <div className="panel-toolbar"><div className="panel-title"><strong>Preview</strong><span>{String(preview.valid_count ?? 0)} valid · {String(preview.invalid_count ?? 0)} invalid{Number(preview.skipped_count) > 0 ? ` · ${preview.skipped_count} skipped (example row)` : ""}</span></div></div>
+    {Number(preview.invalid_count) > 0 && <div className="warning-strip" style={{ margin: "0 16px 12px" }}><AlertCircle size={17} />Rows with errors will be skipped if you upload now — fix them in the file and preview again.</div>}
+    {rows.length ? <div className="table-scroll"><table><thead><tr><th>Row</th>{headers.map((header) => <th key={header}>{header}</th>)}<th>Result</th></tr></thead><tbody>
+      {rows.map((row, index) => {
+        const cells = (row.cells as string[] | undefined) || []
+        const valid = row.valid === true
+        return <tr key={index} style={!valid ? { background: "#fdf1f1" } : undefined}>
+          <td>{String(row.row_number)}</td>
+          {headers.map((header, col) => <td key={header}>{cells[col] ?? ""}</td>)}
+          <td>{valid ? <span style={{ color: "#2d766b" }}>Expected profit {formatAmount(row.expected_profit)} · matures to {formatAmount(row.expected_maturity_amount)}</span> : <span style={{ color: "#c0392b" }}>{String(row.error)}</span>}</td>
+        </tr>
+      })}
+    </tbody></table></div> : <EmptyState title="No rows found" description="No data rows were found in the uploaded file." />}
+  </div>
+}
+function OpeningBalanceLinesPreviewTable({ preview, rows }: { preview: Record<string, unknown>; rows: Record<string, unknown>[] }) {
+  const headers = (preview.headers as string[] | undefined) || []
+  const balances = preview.balances === true
+  return <div className="data-panel" style={{ marginTop: 14 }}>
+    <div className="panel-toolbar"><div className="panel-title"><strong>Preview</strong><span>{String(preview.valid_count ?? 0)} valid · {String(preview.invalid_count ?? 0)} invalid · total debit {formatAmount(preview.total_debit)} · total credit {formatAmount(preview.total_credit)}</span></div></div>
+    {!balances && <div className="warning-strip" style={{ margin: "0 16px 12px" }}><AlertCircle size={17} />{Number(preview.invalid_count) > 0 ? "Fix the invalid rows below before uploading." : "Debits and credits don't balance — this file will be rejected on upload."}</div>}
+    {rows.length ? <div className="table-scroll"><table><thead><tr><th>Row</th>{headers.map((header) => <th key={header}>{titleCase(header)}</th>)}<th>Result</th></tr></thead><tbody>
+      {rows.map((row, index) => {
+        const cells = (row.cells as string[] | undefined) || []
+        const valid = row.valid === true
+        return <tr key={index} style={!valid ? { background: "#fdf1f1" } : undefined}>
+          <td>{String(row.row_number)}</td>
+          {headers.map((header, col) => <td key={header}>{cells[col] ?? ""}</td>)}
+          <td>{valid ? <span style={{ color: "#2d766b" }}>{String(row.account_name)}</span> : <span style={{ color: "#c0392b" }}>{String(row.error)}</span>}</td>
+        </tr>
+      })}
+    </tbody></table></div> : <EmptyState title="No rows found" description="No data rows were found in the uploaded file." />}
+  </div>
 }
 function PortfolioChargesPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
   const queryClient = useQueryClient()

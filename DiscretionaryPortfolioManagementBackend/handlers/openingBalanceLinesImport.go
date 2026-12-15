@@ -173,6 +173,111 @@ func UploadOpeningBalanceLinesHandler(c *gin.Context) {
 	})
 }
 
+// PreviewOpeningBalanceLinesHandler parses an uploaded opening-balance-lines
+// file and returns what each row would post — without writing anything to
+// the database — including whether the whole file balances, using the same
+// parsing/validation as UploadOpeningBalanceLinesHandler.
+// @Summary      Preview opening balance lines upload
+// @Description  Parses an uploaded opening-balance-lines file and returns what each row would post, without persisting anything
+// @Tags         opening-balances
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Portfolio ID"
+// @Param        file  formData  file    true  "Opening balance lines .csv or .xlsx file"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Router       /api/portfolios/{id}/openingbalancelines/preview [post]
+func PreviewOpeningBalanceLinesHandler(c *gin.Context) {
+	portfolioID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid portfolio id"})
+		return
+	}
+
+	var portfolio models.Portfolio
+	initializers.DB.First(&portfolio, "id = ?", portfolioID)
+	if portfolio.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Portfolio not found"})
+		return
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Missing file upload (expected form field 'file')"})
+		return
+	}
+
+	rows, err := readRowsFromUpload(fileHeader, openingBalanceLinesSheetName)
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
+	type previewRow struct {
+		RowNumber   int             `json:"row_number"`
+		Cells       []string        `json:"cells"`
+		Valid       bool            `json:"valid"`
+		Error       string          `json:"error,omitempty"`
+		AccountName string          `json:"account_name,omitempty"`
+		Debit       decimal.Decimal `json:"debit,omitempty"`
+		Credit      decimal.Decimal `json:"credit,omitempty"`
+	}
+
+	var preview []previewRow
+	validCount, invalidCount := 0, 0
+	totalDebit, totalCredit := decimal.Zero, decimal.Zero
+
+	for i, row := range rows {
+		rowNum := i + 1
+		if rowNum == 1 {
+			continue // header
+		}
+		if isBlankRow(row) {
+			continue
+		}
+
+		line, err := parseOpeningBalanceLineRow(row)
+		if err != nil {
+			invalidCount++
+			preview = append(preview, previewRow{RowNumber: rowNum, Cells: row, Valid: false, Error: err.Error()})
+			continue
+		}
+
+		var account models.ChartOfAccount
+		initializers.DB.Where("account_code = ?", line.AccountCode).First(&account)
+		if account.ID == uuid.Nil {
+			invalidCount++
+			preview = append(preview, previewRow{RowNumber: rowNum, Cells: row, Valid: false, Error: fmt.Sprintf("chart of account '%s' not found", line.AccountCode)})
+			continue
+		}
+
+		validCount++
+		totalDebit = totalDebit.Add(line.Debit)
+		totalCredit = totalCredit.Add(line.Credit)
+		preview = append(preview, previewRow{
+			RowNumber:   rowNum,
+			Cells:       row,
+			Valid:       true,
+			AccountName: account.AccountName,
+			Debit:       line.Debit,
+			Credit:      line.Credit,
+		})
+	}
+
+	c.JSON(200, gin.H{
+		"headers":       openingBalanceLinesTemplateHeaders,
+		"rows":          preview,
+		"row_count":     len(preview),
+		"valid_count":   validCount,
+		"invalid_count": invalidCount,
+		"total_debit":   totalDebit,
+		"total_credit":  totalCredit,
+		"balances":      invalidCount == 0 && totalDebit.Equal(totalCredit),
+	})
+}
+
 func parseOpeningBalanceLineRow(row []string) (*journalLineInput, error) {
 	accountCode := cellAt(row, 0)
 	holdingID := cellAt(row, 1)

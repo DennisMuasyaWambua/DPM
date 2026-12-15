@@ -43,8 +43,10 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.POST("/fixeddeposits/:id/profit/receive", handlers.ReceiveProfitHandler)
 
 	incoming.GET("/openingbalances/template", handlers.DownloadOpeningBalanceTemplateHandler)
+	incoming.POST("/portfolios/:id/openingbalances/preview", handlers.PreviewOpeningBalancesHandler)
 	incoming.POST("/portfolios/:id/openingbalances", handlers.UploadOpeningBalancesHandler)
 	incoming.GET("/openingbalancelines/template", handlers.DownloadOpeningBalanceLinesTemplateHandler)
+	incoming.POST("/portfolios/:id/openingbalancelines/preview", handlers.PreviewOpeningBalanceLinesHandler)
 	incoming.POST("/portfolios/:id/openingbalancelines", handlers.UploadOpeningBalanceLinesHandler)
 
 	incoming.GET("/journalentries", handlers.GetJournalEntriesHandler)

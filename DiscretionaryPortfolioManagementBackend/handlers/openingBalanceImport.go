@@ -290,6 +290,103 @@ func UploadOpeningBalancesHandler(c *gin.Context) {
 	})
 }
 
+// PreviewOpeningBalancesHandler parses an uploaded opening-balances file and
+// returns what each row would create — without writing anything to the
+// database — using the exact same parsing/validation as
+// UploadOpeningBalancesHandler, so the preview is a true dry run.
+// @Summary      Preview opening balances upload
+// @Description  Parses an uploaded opening-balances file and returns what each row would create, without persisting anything
+// @Tags         opening-balances
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Portfolio ID"
+// @Param        file  formData  file    true  "Opening balances .xlsx or .csv file"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Router       /api/portfolios/{id}/openingbalances/preview [post]
+func PreviewOpeningBalancesHandler(c *gin.Context) {
+	portfolioID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid portfolio id"})
+		return
+	}
+
+	var portfolio models.Portfolio
+	initializers.DB.First(&portfolio, "id = ?", portfolioID)
+	if portfolio.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Portfolio not found"})
+		return
+	}
+
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Missing file upload (expected form field 'file')"})
+		return
+	}
+
+	rows, err := readOpeningBalanceRows(fileHeader)
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
+	type previewRow struct {
+		RowNumber              int             `json:"row_number"`
+		Cells                  []string        `json:"cells"`
+		Valid                  bool            `json:"valid"`
+		Error                  string          `json:"error,omitempty"`
+		DepositNumber          string          `json:"deposit_number,omitempty"`
+		ExpectedProfit         decimal.Decimal `json:"expected_profit,omitempty"`
+		ExpectedMaturityAmount decimal.Decimal `json:"expected_maturity_amount,omitempty"`
+	}
+
+	var preview []previewRow
+	validCount, invalidCount, skippedCount := 0, 0, 0
+
+	for i, row := range rows {
+		rowNum := i + 1
+		if rowNum == 1 {
+			continue // header
+		}
+		if isBlankRow(row) {
+			continue
+		}
+		depositNumber := cellAt(row, 1)
+		if strings.EqualFold(depositNumber, openingBalanceExampleDepositNumber) {
+			skippedCount++
+			continue
+		}
+
+		fixedDeposit, err := parseOpeningBalanceRow(row, portfolioID, portfolio)
+		if err != nil {
+			invalidCount++
+			preview = append(preview, previewRow{RowNumber: rowNum, Cells: row, Valid: false, Error: err.Error()})
+			continue
+		}
+
+		validCount++
+		preview = append(preview, previewRow{
+			RowNumber:              rowNum,
+			Cells:                  row,
+			Valid:                  true,
+			DepositNumber:          fixedDeposit.DepositNumber,
+			ExpectedProfit:         fixedDeposit.ExpectedProfit,
+			ExpectedMaturityAmount: fixedDeposit.ExpectedMaturityAmount,
+		})
+	}
+
+	c.JSON(200, gin.H{
+		"headers":       openingBalanceTemplateHeaders,
+		"rows":          preview,
+		"row_count":     len(preview),
+		"valid_count":   validCount,
+		"invalid_count": invalidCount,
+		"skipped_count": skippedCount,
+	})
+}
+
 func isBlankRow(row []string) bool {
 	for _, cell := range row {
 		if strings.TrimSpace(cell) != "" {
