@@ -345,7 +345,7 @@ func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.Fix
 
 	if err := initializers.DB.Model(&models.FixedDepositAccrual{}).
 		Where("id IN ?", accrualIDs).
-		Update("status", "POSTED").Error; err != nil {
+		Updates(map[string]any{"status": "POSTED", "payout_transaction_id": transaction.ID}).Error; err != nil {
 		return nil, err
 	}
 

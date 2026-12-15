@@ -28,6 +28,12 @@ type FixedDepositAccrual struct {
 
 	JournalEntryID *uuid.UUID `gorm:"type:uuid;index" json:"journal_entry_id"`
 
+	// PayoutTransactionID is set when this accrual is swept into a payout
+	// (status moves to POSTED) — it points at the FixedDepositTransaction
+	// that cleared it, so a payout can be traced back to the exact accrual
+	// rows it paid out.
+	PayoutTransactionID *uuid.UUID `gorm:"type:uuid;index" json:"payout_transaction_id"`
+
 	FixedDeposit FixedDeposit `gorm:"foreignKey:FixedDepositID;references:ID" json:"fixed_deposit,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`

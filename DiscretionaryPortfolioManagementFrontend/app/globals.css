@@ -195,6 +195,9 @@ td > span:not(.status-chip) { display: block; overflow: hidden; text-overflow: e
 .table-actions { gap: 7px; }
 .subtle { width: 29px; height: 29px; }
 .workflow-card { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+.detail-fact-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 20px; margin: 0; }
+.detail-fact-list dt { color: #89959d; font-size: 9px; font-weight: 650; text-transform: uppercase; letter-spacing: .03em; margin: 0; }
+.detail-fact-list dd { color: #293b49; font-size: 12px; font-weight: 600; margin: 3px 0 0; }
 .workflow-steps { display: flex; align-items: center; gap: 0; justify-content: space-between; padding-bottom: 15px; border-bottom: 1px solid #edf0f2; }
 .workflow-steps span { color: #a0aab0; font-size: 9px; display: flex; align-items: center; gap: 6px; }
 .workflow-steps span::first-letter { display: inline; }
