@@ -324,7 +324,7 @@ export function DpmsApp() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active === "dashboard" ? "Overview" : active === "portfolio-detail" ? "Portfolio details" : current.label}</strong></div></div><div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search the current view" placeholder="Search records..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>/</kbd></label><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><div className="user-menu"><div className="user-avatar">{userName.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>{userName}</strong><span>{previewMode ? "Read-only preview" : "Investment operations"}</span></div><button onClick={previewMode ? exitPreview : logout} className="logout-button" title={previewMode ? "Exit preview" : "Sign out"} aria-label={previewMode ? "Exit preview" : "Sign out"}><LogOut size={17} /></button></div></div></header>
         <div className="page-content">
           {previewMode && <div className="notice-banner preview-mode-banner" role="status"><div className="notice-icon"><ShieldCheck size={18} /></div><div><strong>Read-only screen preview</strong><span>No API URL or sign-in is needed to navigate. Live records and actions require an authenticated backend connection.</span></div><button onClick={exitPreview}>Exit preview <ArrowRight size={15} /></button></div>}
-          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "charges" ? <PortfolioChargesPage apiUrl={apiUrl} token={token} /> : active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
+          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "charges" ? <PortfolioChargesPage apiUrl={apiUrl} token={token} /> : active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
             <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => setSearch("")}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
@@ -939,8 +939,9 @@ function toNumber(value: unknown): number {
 function formatMoney(amount: number, currency: string) {
   return `${currency || ""} ${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim()
 }
-function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit }: { apiUrl: string; token: string | null; portfolioId: string; onBack: () => void; onEdit: (record: Record<string, unknown>) => void }) {
+function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit, onOpenPosting }: { apiUrl: string; token: string | null; portfolioId: string; onBack: () => void; onEdit: (record: Record<string, unknown>) => void; onOpenPosting: (journalEntryId: string) => void }) {
   const queryClient = useQueryClient()
+  const [drillDown, setDrillDown] = useState<"cash" | "profit" | null>(null)
   const portfolioQuery = useQuery({ queryKey: ["portfolio-detail-page", apiUrl, token, portfolioId], queryFn: async () => (await apiRequest(apiUrl, `/api/getportfolio/${encodeURIComponent(portfolioId)}`, {}, token)).data, enabled: !!token && !!portfolioId, retry: false })
   const depositsQuery = useQuery({ queryKey: ["fixed-deposits-for-portfolio-detail", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getfixeddeposits", {}, token)).data, enabled: !!token, retry: false })
   const journalsQuery = useQuery({ queryKey: ["journal-entries-for-portfolio-detail", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/journalentries", {}, token)).data, enabled: !!token, retry: false })
@@ -978,6 +979,8 @@ function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit }: { a
   let cashBalance = 0
   let profitEarned = 0
   let otherCurrencyCash = false
+  const cashMovements: Record<string, unknown>[] = []
+  const profitMovements: Record<string, unknown>[] = []
   for (const entry of portfolioEntries) {
     const lines = (getField(entry, "lines") as unknown[]) || []
     for (const line of lines) {
@@ -985,8 +988,21 @@ function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit }: { a
       const lineCurrency = String(getField(line, "currency") || "")
       if (lineCurrency && lineCurrency !== baseCurrency) { if (CASH_ACCOUNT_CODES.includes(code)) otherCurrencyCash = true; continue }
       const net = toNumber(getField(line, "debit")) - toNumber(getField(line, "credit"))
-      if (CASH_ACCOUNT_CODES.includes(code)) cashBalance += net
-      else if (code === accruedIncomeAccountCode) profitEarned += net
+      const movementRow = {
+        id: String(getField(line, "id") || `${getField(entry, "id")}-${code}`),
+        journal_entry_id: String(getField(entry, "id") || ""),
+        entry_number: getField(entry, "entry_number"),
+        entry_date: getField(entry, "entry_date"),
+        description: getField(line, "description") || getField(entry, "description"),
+        source_type: getField(entry, "source_type"),
+        account_code: code,
+        account_name: getField(line, "account.account_name"),
+        debit: getField(line, "debit"),
+        credit: getField(line, "credit"),
+        amount: net,
+      }
+      if (CASH_ACCOUNT_CODES.includes(code)) { cashBalance += net; cashMovements.push(movementRow) }
+      else if (code === accruedIncomeAccountCode) { profitEarned += net; profitMovements.push(movementRow) }
     }
   }
   const totalAUM = principalTotal + cashBalance
@@ -997,8 +1013,8 @@ function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit }: { a
   const metrics = [
     { label: "Total AUM", value: formatMoney(totalAUM, baseCurrency), icon: Wallet, note: "Fixed deposit principal + custody cash, in the portfolio's base currency" },
     { label: "Custodian bank", value: displayValue(custodianBank?.name), icon: Building2, note: displayValue(custodianBank?.branch_name) },
-    { label: "Cash balance", value: formatMoney(cashBalance, baseCurrency), icon: CircleDollarSign, note: "Derived from recorded custody cash movements" },
-    { label: "Profit earned", value: formatMoney(profitEarned, baseCurrency), icon: TrendingUp, note: "Accrued on holdings, not yet received" },
+    { label: "Cash balance", value: formatMoney(cashBalance, baseCurrency), icon: CircleDollarSign, note: "Derived from recorded custody cash movements", drillDown: "cash" as const },
+    { label: "Profit earned", value: formatMoney(profitEarned, baseCurrency), icon: TrendingUp, note: "Accrued on holdings, not yet received", drillDown: "profit" as const },
   ]
 
   const isActive = String(portfolio.status || "").toUpperCase() === "ACTIVE"
@@ -1015,11 +1031,26 @@ function PortfolioDetailPage({ apiUrl, token, portfolioId, onBack, onEdit }: { a
     {activateMutation.error && <ErrorNotice message={readError(activateMutation.error)} />}
     {activateMutation.isSuccess && !isActive && <div className="output-notice"><div><CheckCircle2 size={18} /><strong>Activation submitted</strong></div></div>}
     {(otherCurrencyDeposits.length > 0 || otherCurrencyCash) && <div className="warning-strip" style={{ marginBottom: 14 }}><AlertCircle size={17} />Some holdings or cash movements for this portfolio are in a different currency than {baseCurrency || "its base currency"} and are excluded from the totals above.</div>}
-    <div className="metrics-grid">{metrics.map((metric) => { const Icon = metric.icon; return <article className="metric-card" key={metric.label}><div className="metric-top"><span>{metric.label}</span><div className="metric-icon"><Icon size={17} /></div></div><strong>{metric.value}</strong><span className="metric-note">{metric.note}</span></article> })}</div>
+    <div className="metrics-grid">{metrics.map((metric) => {
+      const Icon = metric.icon
+      const body = <><div className="metric-top"><span>{metric.label}</span><div className="metric-icon"><Icon size={17} /></div></div><strong>{metric.value}</strong><span className="metric-note">{metric.note}{metric.drillDown ? " · click for breakdown" : ""}</span></>
+      return metric.drillDown
+        ? <button className="metric-card metric-card-clickable" key={metric.label} onClick={() => setDrillDown(metric.drillDown!)}>{body}</button>
+        : <article className="metric-card" key={metric.label}>{body}</article>
+    })}</div>
     <section className="data-panel">
       <div className="panel-toolbar"><div className="panel-title"><strong>Fixed deposits</strong><span>{portfolioDeposits.length} records for this portfolio</span></div></div>
       {portfolioDeposits.length ? <DataTable rows={portfolioDeposits} columns={moduleMeta["fixed-deposits"].columns} /> : <EmptyState title="No fixed deposits" description="This portfolio has no fixed deposit placements yet." />}
     </section>
+    {drillDown && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDrillDown(null) }}>
+      <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="portfolio-drilldown-title">
+        <div className="modal-header"><div><span className="eyebrow">Posting drill-down</span><h2 id="portfolio-drilldown-title">{drillDown === "cash" ? "Cash balance" : "Profit earned"} — {baseCurrency}</h2></div><button className="icon-button" onClick={() => setDrillDown(null)} aria-label="Close dialog"><X size={18} /></button></div>
+        <p className="modal-description">Every journal line contributing to this total. Click a row to see the full posting.</p>
+        {(drillDown === "cash" ? cashMovements : profitMovements).length
+          ? <DataTable rows={drillDown === "cash" ? cashMovements : profitMovements} columns={["entry_number", "entry_date", "description", "source_type", "account_code", "account_name", "debit", "credit"]} onSelect={(id) => { const rows = drillDown === "cash" ? cashMovements : profitMovements; const record = rows.find((item) => String(item.id) === id); const journalEntryId = record?.journal_entry_id ? String(record.journal_entry_id) : ""; if (journalEntryId) onOpenPosting(journalEntryId) }} />
+          : <EmptyState title="No contributing postings" description="No journal lines match this breakdown." />}
+      </section>
+    </div>}
   </section>
 }
 function FundsSplitPage({ apiUrl, token, search, onOpenPosting }: { apiUrl: string; token: string | null; search: string; onOpenPosting: (journalEntryId: string) => void }) {
