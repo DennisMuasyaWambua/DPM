@@ -51,6 +51,7 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.GET("/journalentries/:id", handlers.GetJournalEntryHandler)
 	incoming.GET("/journalentries/:id/source", handlers.GetJournalEntrySourceHandler)
 	incoming.GET("/journallines", handlers.GetJournalLinesHandler)
+	incoming.GET("/funds/client-sibk-split", handlers.GetClientSIBKFundsHandler)
 
 	incoming.POST("/portfolios/:id/charges", handlers.CreatePortfolioChargeHandler)
 	incoming.GET("/portfolios/:id/charges", handlers.GetPortfolioChargesHandler)

@@ -136,7 +136,16 @@ func GetJournalEntrySourceHandler(c *gin.Context) {
 // @Router       /api/journallines [get]
 func GetJournalLinesHandler(c *gin.Context) {
 	var lines []models.JournalLine
-	initializers.DB.Preload("Account").Order("created_at desc").Find(&lines)
+	// Order by the parent entry first so an entry's debit/credit lines always
+	// stay adjacent: lines share a created_at with their siblings (same
+	// insert) but not across entries, and a bulk run (e.g. RunAccrualsForAllHandler)
+	// posts many entries close enough together that created_at alone ties and
+	// lets Postgres interleave lines from unrelated entries.
+	initializers.DB.Joins("JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry_id").
+		Select("journal_lines.*").
+		Preload("Account").
+		Order("journal_entries.created_at DESC, journal_lines.journal_entry_id, journal_lines.created_at ASC").
+		Find(&lines)
 
 	c.JSON(200, gin.H{"journal_lines": lines})
 }

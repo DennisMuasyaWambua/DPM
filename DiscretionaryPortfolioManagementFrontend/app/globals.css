@@ -136,6 +136,9 @@ kbd { font-size: 10px; color: #84919b; border: 1px solid #e4e8eb; border-radius:
 .metric-card > strong { color: #1b3446; font-size: 21px; line-height: 1.25; letter-spacing: -.03em; margin-top: 7px; font-weight: 700; }
 .metric-card > strong.metric-unavailable { font-size: 16px; color: #9aa4aa; }
 .metric-note { color: #a0a9af; font-size: 9px; margin-top: 5px; }
+.metrics-grid-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.metric-card-clickable { cursor: pointer; text-align: left; font: inherit; color: inherit; transition: border-color .15s ease, box-shadow .15s ease; }
+.metric-card-clickable:hover { border-color: #457c75; box-shadow: 0 0 0 1px rgba(69, 124, 117, .25); }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, .95fr); gap: 15px; margin-bottom: 15px; }
 .lower-grid { grid-template-columns: 1fr 1fr; }
 .data-panel, .workflow-card, .settings-card { background: #fff; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
