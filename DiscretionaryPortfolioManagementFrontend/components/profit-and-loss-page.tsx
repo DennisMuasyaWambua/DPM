@@ -7,6 +7,7 @@ import { apiRequest, displayValue, unwrapCollection } from "@/lib/api/client"
 import {
   EmptyState,
   ErrorState,
+  ExpandSignal,
   KpiCard,
   StatementTable,
   downloadCSV,
@@ -119,6 +120,7 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
   const [compareMode, setCompareMode] = useState<CompareMode>("none")
   const customPicker = usePeriodRangePicker(apiUrl, token)
   const { groupNameByCode } = useAccountGroups(apiUrl, token)
+  const [expandSignal, setExpandSignal] = useState<ExpandSignal>(null)
 
   function changeGranularity(next: Granularity) {
     setGranularity(next)
@@ -198,6 +200,12 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
           <p>Income and expenses aggregated across every portfolio for the chosen period, and the net income they produce.</p>
         </div>
         <div className="heading-actions">
+          <button className="secondary-button" onClick={() => setExpandSignal({ action: "expand", nonce: Date.now() })}>
+            Expand all
+          </button>
+          <button className="secondary-button" onClick={() => setExpandSignal({ action: "collapse", nonce: Date.now() })}>
+            Collapse all
+          </button>
           <button className="secondary-button" disabled={!statements.length} onClick={exportCSV}>
             <Download size={14} />
             Export CSV
@@ -281,6 +289,7 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
               isComparing={isComparing}
               comparisonLabel={comparisonLabel}
               groupNameByCode={groupNameByCode}
+              expandSignal={expandSignal}
             />
           )
         })
@@ -303,6 +312,7 @@ function CurrencyBlock({
   isComparing,
   comparisonLabel,
   groupNameByCode,
+  expandSignal,
 }: {
   currency: string
   statement?: Record<string, unknown>
@@ -310,6 +320,7 @@ function CurrencyBlock({
   isComparing: boolean
   comparisonLabel?: string
   groupNameByCode: Record<string, string>
+  expandSignal: ExpandSignal
 }) {
   const curIncome = (statement?.income as Record<string, unknown>[] | null | undefined) || []
   const curExpenses = (statement?.expenses as Record<string, unknown>[] | null | undefined) || []
@@ -342,6 +353,7 @@ function CurrencyBlock({
         basisLabel="% of revenue"
         basisValue={totalIncome}
         showComparison={isComparing}
+        expandSignal={expandSignal}
       />
       <StatementTable
         title="Expenses"
@@ -351,6 +363,7 @@ function CurrencyBlock({
         comparisonLabel={comparisonLabel}
         basisLabel="% of revenue"
         basisValue={totalIncome}
+        expandSignal={expandSignal}
         showComparison={isComparing}
       />
     </div>

@@ -7,6 +7,7 @@ import { apiRequest, displayValue, unwrapCollection } from "@/lib/api/client"
 import {
   EmptyState,
   ErrorState,
+  ExpandSignal,
   KpiCard,
   StatementTable,
   downloadCSV,
@@ -25,6 +26,7 @@ export function BalanceSheetPage({ apiUrl, token }: { apiUrl: string; token: str
   const [periodId, setPeriodId] = useState("")
   const [asOfDate, setAsOfDate] = useState(todayISODate())
   const [compareMode, setCompareMode] = useState<CompareMode>("none")
+  const [expandSignal, setExpandSignal] = useState<ExpandSignal>(null)
   const [compareDate, setCompareDate] = useState(() => {
     const date = new Date()
     date.setFullYear(date.getFullYear() - 1)
@@ -133,6 +135,12 @@ export function BalanceSheetPage({ apiUrl, token }: { apiUrl: string; token: str
           <p>SIBK's overall financial position — assets, liabilities and equity aggregated across every portfolio — as of a chosen period end.</p>
         </div>
         <div className="heading-actions">
+          <button className="secondary-button" onClick={() => setExpandSignal({ action: "expand", nonce: Date.now() })}>
+            Expand all
+          </button>
+          <button className="secondary-button" onClick={() => setExpandSignal({ action: "collapse", nonce: Date.now() })}>
+            Collapse all
+          </button>
           <button className="secondary-button" disabled={!sheet} onClick={exportCSV}>
             <Download size={14} />
             Export CSV
@@ -222,6 +230,7 @@ export function BalanceSheetPage({ apiUrl, token }: { apiUrl: string; token: str
             basisLabel="% of assets"
             basisValue={totalAssets}
             showComparison={isComparing}
+            expandSignal={expandSignal}
           />
           <StatementTable
             title="Liabilities"
@@ -232,6 +241,7 @@ export function BalanceSheetPage({ apiUrl, token }: { apiUrl: string; token: str
             basisLabel="% of assets"
             basisValue={totalAssets}
             showComparison={isComparing}
+            expandSignal={expandSignal}
           />
           <StatementTable
             title="Equity"
@@ -242,6 +252,7 @@ export function BalanceSheetPage({ apiUrl, token }: { apiUrl: string; token: str
             basisLabel="% of assets"
             basisValue={totalAssets}
             showComparison={isComparing}
+            expandSignal={expandSignal}
           />
         </>
       )}

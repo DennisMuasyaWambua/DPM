@@ -153,6 +153,12 @@ export function DpmsApp() {
   const [authError, setAuthError] = useState("")
   const [authNotice, setAuthNotice] = useState("")
   const [search, setSearch] = useState("")
+  const [fdPortfolioFilter, setFdPortfolioFilter] = useState("")
+  const [fdBankFilter, setFdBankFilter] = useState("")
+  const [fdCurrencyFilter, setFdCurrencyFilter] = useState("")
+  const [fdStatusFilter, setFdStatusFilter] = useState("")
+  const [fdMaturityStart, setFdMaturityStart] = useState("")
+  const [fdMaturityEnd, setFdMaturityEnd] = useState("")
   const [dialog, setDialog] = useState<"create" | "operation" | "detail" | "edit" | null>(null)
   const [selectedOperation, setSelectedOperation] = useState<{ path: string; method: string; body?: Record<string, unknown>; label: string; bulk?: boolean } | null>(null)
   const [selectedId, setSelectedId] = useState("")
@@ -185,11 +191,48 @@ export function DpmsApp() {
     retry: false,
   })
   const rows = useMemo(() => unwrapCollection(dataQuery.data), [dataQuery.data])
+  const fdPortfolioOptions = useMemo(() => {
+    if (active !== "fixed-deposits") return []
+    const byId = new Map<string, string>()
+    rows.forEach((item) => {
+      const id = String(getField(item, "portfolio_id") || "")
+      if (!id) return
+      byId.set(id, String(getField(item, "portfolio.portfolio_code") || "") || id)
+    })
+    return Array.from(byId.entries()).sort((a, b) => a[1].localeCompare(b[1]))
+  }, [rows, active])
+  const fdBankOptions = useMemo(() => {
+    if (active !== "fixed-deposits") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const name = String(getField(item, "bank.name") || "").trim(); if (name) set.add(name) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const fdCurrencyOptions = useMemo(() => {
+    if (active !== "fixed-deposits") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const c = String(getField(item, "currency") || "").trim(); if (c) set.add(c) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const fdStatusOptions = useMemo(() => {
+    if (active !== "fixed-deposits") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const s = String(getField(item, "status") || "").trim(); if (s) set.add(s) })
+    return Array.from(set).sort()
+  }, [rows, active])
   const filteredRows = useMemo(() => {
     const term = search.toLowerCase().trim()
-    if (!term) return rows
-    return rows.filter((item) => JSON.stringify(item).toLowerCase().includes(term))
-  }, [rows, search])
+    let next = rows
+    if (term) next = next.filter((item) => JSON.stringify(item).toLowerCase().includes(term))
+    if (active === "fixed-deposits") {
+      if (fdPortfolioFilter) next = next.filter((item) => String(getField(item, "portfolio_id") || "") === fdPortfolioFilter)
+      if (fdBankFilter) next = next.filter((item) => String(getField(item, "bank.name") || "") === fdBankFilter)
+      if (fdCurrencyFilter) next = next.filter((item) => String(getField(item, "currency") || "") === fdCurrencyFilter)
+      if (fdStatusFilter) next = next.filter((item) => String(getField(item, "status") || "") === fdStatusFilter)
+      if (fdMaturityStart) next = next.filter((item) => String(getField(item, "maturity_date") || "") >= fdMaturityStart)
+      if (fdMaturityEnd) next = next.filter((item) => String(getField(item, "maturity_date") || "").slice(0, 10) <= fdMaturityEnd)
+    }
+    return next
+  }, [rows, search, active, fdPortfolioFilter, fdBankFilter, fdCurrencyFilter, fdStatusFilter, fdMaturityStart, fdMaturityEnd])
 
   const dashboardQueries = useQuery({
     queryKey: ["dashboard-lists", apiUrl, token],
@@ -340,7 +383,18 @@ export function DpmsApp() {
           {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} search={search} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
-            <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => setSearch("")}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
+            {active === "fixed-deposits" && <div className="workflow-card" style={{ marginBottom: 14 }}>
+              <div className="panel-title"><strong>Filters</strong></div>
+              <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, maxWidth: "none" }}>
+                <label className="field-label" style={{ minWidth: 180 }}>Portfolio<select value={fdPortfolioFilter} onChange={(event) => setFdPortfolioFilter(event.target.value)}><option value="">All</option>{fdPortfolioOptions.map(([id, code]) => <option key={id} value={id}>{code}</option>)}</select></label>
+                <label className="field-label" style={{ minWidth: 160 }}>Bank<select value={fdBankFilter} onChange={(event) => setFdBankFilter(event.target.value)}><option value="">All</option>{fdBankOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
+                <label className="field-label" style={{ minWidth: 120 }}>Currency<select value={fdCurrencyFilter} onChange={(event) => setFdCurrencyFilter(event.target.value)}><option value="">All</option>{fdCurrencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
+                <label className="field-label" style={{ minWidth: 150 }}>Status<select value={fdStatusFilter} onChange={(event) => setFdStatusFilter(event.target.value)}><option value="">All</option>{fdStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
+                <label className="field-label" style={{ minWidth: 160 }}>Maturity from<input type="date" value={fdMaturityStart} onChange={(event) => setFdMaturityStart(event.target.value)} /></label>
+                <label className="field-label" style={{ minWidth: 160 }}>Maturity to<input type="date" value={fdMaturityEnd} onChange={(event) => setFdMaturityEnd(event.target.value)} /></label>
+              </div>
+            </div>}
+            <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => { setSearch(""); if (active === "fixed-deposits") { setFdPortfolioFilter(""); setFdBankFilter(""); setFdCurrencyFilter(""); setFdStatusFilter(""); setFdMaturityStart(""); setFdMaturityEnd("") } }}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
               {dataQuery.isLoading ? <TableSkeleton /> : dataQuery.error ? <ErrorState message={readError(dataQuery.error)} onRetry={() => dataQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={meta?.columns || Object.keys((filteredRows[0] as Record<string, unknown>) || {}).slice(0, 8)} onSelect={(id) => { if (!id) return; if (active === "portfolios") { openPortfolioDetail(id); return } if (active === "clients" || active === "banks") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; if (record) { openEdit(active, id, record); return } } if (active === "journal-lines") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; const journalEntryId = record?.journal_entry_id ? String(record.journal_entry_id) : ""; if (journalEntryId) openJournalPosting(journalEntryId); return } if (current.detail) { setDetailOverride(null); setSelectedId(id); setDialog("detail") } }} footerRow={active === "journal-lines" ? journalLinesFooterRow(filteredRows) : undefined} /> : <EmptyState title={`No ${current.label.toLowerCase()} returned`} description={dataQuery.data ? "The API returned no records matching this view." : "Connect to the backend to load current records. No sample financial data is displayed."} action={current.creates && token ? <button className="secondary-button" onClick={openCreate}><Plus size={15} />Create {current.singular}</button> : undefined} />}
               {filteredRows.length > 0 && <div className="table-footer"><span>Showing {filteredRows.length} of {rows.length} records</span><div><button disabled aria-label="Previous page"><ChevronLeft size={16} /></button><span className="page-current">1</span><button disabled aria-label="Next page"><ChevronRight size={16} /></button></div></div>}
             </section>

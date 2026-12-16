@@ -1,8 +1,8 @@
 'use client'
 
-import { Fragment, useMemo } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { AlertCircle } from "lucide-react"
+import { AlertCircle, ChevronDown, ChevronRight } from "lucide-react"
 import { apiRequest, displayValue, unwrapCollection } from "@/lib/api/client"
 
 export function getId(record: unknown) {
@@ -202,6 +202,8 @@ function sumBy(lines: StatementLine[], key: "current" | "comparison") {
   return lines.reduce((sum, line) => sum + (key === "current" ? line.current : line.comparison || 0), 0)
 }
 
+export type ExpandSignal = { action: "expand" | "collapse"; nonce: number } | null
+
 export function StatementTable({
   title,
   groups,
@@ -211,6 +213,7 @@ export function StatementTable({
   basisLabel,
   basisValue,
   showComparison,
+  expandSignal,
 }: {
   title: string
   groups: StatementGroup[]
@@ -220,8 +223,23 @@ export function StatementTable({
   basisLabel: string
   basisValue: number
   showComparison: boolean
+  expandSignal?: ExpandSignal
 }) {
   const lineCount = groups.reduce((sum, group) => sum + group.lines.length, 0)
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+
+  useEffect(() => {
+    if (!expandSignal) return
+    const next: Record<string, boolean> = {}
+    groups.forEach((group) => { next[group.groupName] = expandSignal.action === "collapse" })
+    setCollapsed(next)
+    // Only re-run when the signal itself changes (a new click), not on every groups re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandSignal])
+
+  function toggleGroup(groupName: string) {
+    setCollapsed((prev) => ({ ...prev, [groupName]: !prev[groupName] }))
+  }
 
   function pctOfBasis(value: number) {
     if (!basisValue) return "—"
@@ -263,12 +281,16 @@ export function StatementTable({
                 const groupCurrent = sumBy(group.lines, "current")
                 const groupComparison = sumBy(group.lines, "comparison")
                 const groupVariance = variance(groupCurrent, groupComparison)
+                const isCollapsed = Boolean(collapsed[group.groupName])
                 return (
                   <Fragment key={group.groupName}>
-                    <tr className="group-row">
-                      <td colSpan={showComparison ? 6 : 2}>{group.groupName}</td>
+                    <tr className="group-row" style={{ cursor: "pointer" }} onClick={() => toggleGroup(group.groupName)}>
+                      <td colSpan={showComparison ? 6 : 2}>
+                        <span className="group-chevron">{isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}</span>
+                        {group.groupName}
+                      </td>
                     </tr>
-                    {group.lines.map((line) => {
+                    {!isCollapsed && group.lines.map((line) => {
                       const lineVariance = variance(line.current, line.comparison || 0)
                       return (
                         <tr key={line.code}>
@@ -384,6 +406,15 @@ export function StatementTable({
           font-size: 10px;
           text-transform: uppercase;
           letter-spacing: 0.03em;
+        }
+        .group-row:hover td {
+          background: #ebeef0;
+        }
+        .group-chevron {
+          display: inline-flex;
+          vertical-align: middle;
+          margin-right: 6px;
+          color: #8c9aa3;
         }
         .subtotal-row td {
           font-weight: 650;

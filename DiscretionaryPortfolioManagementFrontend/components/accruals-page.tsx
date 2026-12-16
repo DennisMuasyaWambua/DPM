@@ -135,6 +135,7 @@ export function AccrualsPage({
   const [custodianFilter, setCustodianFilter] = useState("")
   const [statusFilter, setStatusFilter] = useState("")
   const [currencyFilter, setCurrencyFilter] = useState("")
+  const [portfolioFilter, setPortfolioFilter] = useState("")
   const [selectedMonthIds, setSelectedMonthIds] = useState<Set<string>>(new Set())
   const [receiveMonthDate, setReceiveMonthDate] = useState(todayISODate())
   const [receiveMonthlyBreakdown, setReceiveMonthlyBreakdown] = useState<Record<string, unknown> | null>(null)
@@ -291,17 +292,29 @@ export function AccrualsPage({
     return Array.from(set).sort()
   }, [deposits])
 
+  const portfolioOptions = useMemo(() => {
+    const byId = new Map<string, string>()
+    deposits.forEach((deposit) => {
+      const id = String(getField(deposit, "portfolio_id") || "")
+      if (!id) return
+      const code = String(getField(deposit, "portfolio.portfolio_code") || "") || id
+      byId.set(id, code)
+    })
+    return Array.from(byId.entries()).sort((a, b) => a[1].localeCompare(b[1]))
+  }, [deposits])
+
   const filteredSummary = useMemo(() => {
     const term = search.toLowerCase().trim()
     return depositsSummary.filter((item) => {
       if (term && !JSON.stringify(item).toLowerCase().includes(term)) return false
       if (custodianFilter && String(getField(item.deposit, "bank.name") || "") !== custodianFilter) return false
       if (currencyFilter && String(getField(item.deposit, "currency") || "") !== currencyFilter) return false
+      if (portfolioFilter && String(getField(item.deposit, "portfolio_id") || "") !== portfolioFilter) return false
       if (statusFilter === "active" && !item.hasUnreceived) return false
       if (statusFilter === "received" && item.hasUnreceived) return false
       return true
     })
-  }, [depositsSummary, search, custodianFilter, currencyFilter, statusFilter])
+  }, [depositsSummary, search, custodianFilter, currencyFilter, portfolioFilter, statusFilter])
 
   const accrualStatusById = useMemo(() => {
     const map: Record<string, string> = {}
@@ -397,6 +410,15 @@ export function AccrualsPage({
               All history
             </button>
           </div>
+          <label className="field-label">
+            Portfolio
+            <select value={portfolioFilter} onChange={(event) => setPortfolioFilter(event.target.value)}>
+              <option value="">All</option>
+              {portfolioOptions.map(([id, code]) => (
+                <option key={id} value={id}>{code}</option>
+              ))}
+            </select>
+          </label>
           <label className="field-label">
             Custodian
             <select value={custodianFilter} onChange={(event) => setCustodianFilter(event.target.value)}>
