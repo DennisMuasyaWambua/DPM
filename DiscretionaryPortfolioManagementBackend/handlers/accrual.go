@@ -14,130 +14,17 @@ import (
 	"gorm.io/gorm"
 )
 
-// accrueRange computes and stores accrual for a fixed deposit over
-// [start, end] (inclusive) as a single row: day_count covers every day in
-// the range, accrued_profit is the sum for the whole period. A single-day
-// call (start == end) produces the same one-row-per-day shape as before.
-// skipped=true means no accrual was created because the (clipped) range is
-// empty, or it overlaps a period that's already been accrued (idempotent).
-func accrueRange(fd models.FixedDeposit, start, end time.Time) (accrual *models.FixedDepositAccrual, skipped bool, err error) {
-	start = time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
-
-	// Interest starts accruing once a full day has elapsed since placement,
-	// so the placement date itself is never part of an accrual period
-	// (matches the day-count convention used for expected_profit at creation).
-	earliestEligible := fd.PlacementDate.AddDate(0, 0, 1)
-	if start.Before(earliestEligible) {
-		start = earliestEligible
-	}
-	if end.After(fd.MaturityDate) {
-		end = fd.MaturityDate
-	}
-	if end.Before(start) {
-		return nil, true, nil
-	}
-
-	var overlapping models.FixedDepositAccrual
-	initializers.DB.Where("fixed_deposit_id = ? AND period_start <= ? AND period_end >= ?", fd.ID, end, start).
-		First(&overlapping)
-	if overlapping.ID != uuid.Nil {
-		return nil, true, nil
-	}
-
-	var lastAccrual models.FixedDepositAccrual
-	cumulativeProfit := decimal.Zero
-	initializers.DB.Where("fixed_deposit_id = ?", fd.ID).Order("period_end desc").First(&lastAccrual)
-	if lastAccrual.ID != uuid.Nil {
-		cumulativeProfit = lastAccrual.CumulativeProfit
-	}
-
-	dayCount := int(end.Sub(start).Hours()/24) + 1
-	divisor := helpers.DayCountDivisor(fd.ProfitBasis)
-	accruedProfit := fd.PrincipalAmount.Mul(fd.ProfitRate).Mul(decimal.NewFromInt(int64(dayCount))).Div(divisor)
-	cumulativeProfit = cumulativeProfit.Add(accruedProfit)
-
-	newAccrual := models.FixedDepositAccrual{
-		FixedDepositID:   fd.ID,
-		AccrualDate:      end,
-		PeriodStart:      start,
-		PeriodEnd:        end,
-		OpeningPrincipal: fd.PrincipalAmount,
-		AnnualRate:       fd.ProfitRate,
-		DayCount:         dayCount,
-		DayCountBasis:    fd.ProfitBasis,
-		AccruedProfit:    accruedProfit,
-		CumulativeProfit: cumulativeProfit,
-		Status:           "CALCULATED",
-		FixedDeposit:     fd,
-	}
-
-	if err := initializers.DB.Create(&newAccrual).Error; err != nil {
-		return nil, false, err
-	}
-
-	entry, err := postJournalEntry(
-		end,
-		fmt.Sprintf("Profit accrual for fixed deposit %s (%s to %s)", fd.DepositNumber, start.Format("2006-01-02"), end.Format("2006-01-02")),
-		"ACCRUAL",
-		&newAccrual.ID,
-		&fd.PortfolioID,
-		fd.Currency,
-		[]journalLineInput{
-			{AccountCode: accountAccruedIncome, Description: "Accrued profit receivable", Debit: accruedProfit, Credit: decimal.Zero},
-			{AccountCode: accountFixedDepositIncome, Description: "Gross profit income accrued", Debit: decimal.Zero, Credit: accruedProfit},
-		},
-	)
-	if err != nil {
-		return nil, false, fmt.Errorf("accrual recorded but failed to post journal entry: %w", err)
-	}
-
-	newAccrual.JournalEntryID = &entry.ID
-	initializers.DB.Model(&newAccrual).Update("journal_entry_id", entry.ID)
-
-	return &newAccrual, false, nil
-}
-
-// accrueMonthly splits [start, end] into calendar-month chunks and calls
-// accrueRange once per chunk, so a backfill never produces a single accrual
-// row spanning more than one calendar month — accruals are posted monthly,
-// not as one lump sum for the whole range. accrueRange still clips each
-// chunk to the deposit's own eligible window and skips any chunk that's
-// empty or already accrued, so this is safe to call repeatedly.
-func accrueMonthly(fd models.FixedDeposit, start, end time.Time) ([]*models.FixedDepositAccrual, error) {
-	var accruals []*models.FixedDepositAccrual
-	cursor := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, time.UTC)
-	end = time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, time.UTC)
-
-	for !cursor.After(end) {
-		monthEnd := time.Date(cursor.Year(), cursor.Month()+1, 0, 0, 0, 0, 0, time.UTC)
-		chunkEnd := monthEnd
-		if chunkEnd.After(end) {
-			chunkEnd = end
-		}
-
-		accrual, skipped, err := accrueRange(fd, cursor, chunkEnd)
-		if err != nil {
-			return accruals, err
-		}
-		if !skipped {
-			accruals = append(accruals, accrual)
-		}
-
-		cursor = chunkEnd.AddDate(0, 0, 1)
-	}
-
-	return accruals, nil
-}
-
-// RunAccrualHandler runs accrual for a single fixed deposit. By default it
-// accrues one day (accrual_date, or today if omitted), producing one row.
-// Passing start_date and end_date instead backfills the whole range,
-// split into one row per calendar month (accruals are posted monthly, not
-// as a single lump sum for the whole range).
+// RunAccrualHandler catches a single fixed deposit's accrual up to a date —
+// today by default (accrual_date), or an explicit end_date. Either way it
+// projects the deposit's whole monthly schedule (see
+// AccrueFixedDepositSchedule) and posts only the elapsed calendar months
+// not yet recorded, each as its own dated row; nothing is posted for a
+// month still in progress. start_date is accepted for backward
+// compatibility but no longer changes anything — the schedule always
+// starts the day after the deposit's own placement date.
 // RunAccrualHandler runs profit accrual for a single fixed deposit.
 // @Summary      Run accrual for a fixed deposit
-// @Description  Accrues one day of profit (or backfills a date range), posting a journal entry for each accrual
+// @Description  Catches a fixed deposit's accrual up to a date, posting one journal entry per elapsed calendar month not yet recorded
 // @Tags         accruals
 // @Accept       json
 // @Produce      json
@@ -172,68 +59,33 @@ func RunAccrualHandler(c *gin.Context) {
 		return
 	}
 
-	if body.StartDate != "" || body.EndDate != "" {
-		if body.StartDate == "" || body.EndDate == "" {
-			c.JSON(400, gin.H{"error": "Both start_date and end_date are required for a backfill"})
-			return
-		}
-
-		startDate, err := time.Parse("02-01-2006", body.StartDate)
-		if err != nil {
-			c.JSON(400, gin.H{"error": "Invalid start_date, expected format DD-MM-YYYY"})
-			return
-		}
-
-		endDate, err := time.Parse("02-01-2006", body.EndDate)
-		if err != nil {
-			c.JSON(400, gin.H{"error": "Invalid end_date, expected format DD-MM-YYYY"})
-			return
-		}
-
-		if endDate.Before(startDate) {
-			c.JSON(400, gin.H{"error": "end_date must not be before start_date"})
-			return
-		}
-
-		accruals, err := accrueMonthly(fixedDeposit, startDate, endDate)
-		if err != nil {
-			c.JSON(500, gin.H{"error": "Failed to run accrual: " + err.Error()})
-			return
-		}
-		if len(accruals) == 0 {
-			c.JSON(200, gin.H{"message": "No accrual created: range is outside the deposit term or overlaps an already-accrued period"})
-			return
-		}
-
-		c.JSON(201, gin.H{
-			"message":  fmt.Sprintf("Backfill accrual recorded successfully across %d month(s)", len(accruals)),
-			"accruals": accruals,
-		})
-		return
+	if body.EndDate != "" && body.StartDate == "" {
+		body.AccrualDate = body.EndDate
 	}
 
-	accrualDate := time.Now()
+	asOf := time.Now()
 	if body.AccrualDate != "" {
-		accrualDate, err = time.Parse("02-01-2006", body.AccrualDate)
+		asOf, err = time.Parse("02-01-2006", body.AccrualDate)
 		if err != nil {
-			c.JSON(400, gin.H{"error": "Invalid accrual_date, expected format DD-MM-YYYY"})
+			c.JSON(400, gin.H{"error": "Invalid accrual_date (or end_date), expected format DD-MM-YYYY"})
 			return
 		}
 	}
 
-	accrual, skipped, err := accrueRange(fixedDeposit, accrualDate, accrualDate)
+	accruals, err := AccrueFixedDepositSchedule(fixedDeposit, asOf)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to run accrual: " + err.Error()})
 		return
 	}
-	if skipped {
-		c.JSON(200, gin.H{"message": "No accrual created: outside deposit term or already accrued for this date"})
+
+	if len(accruals) == 0 {
+		c.JSON(200, gin.H{"message": "No accrual created: either this deposit's schedule has no elapsed month that isn't already recorded, or it hasn't started accruing yet"})
 		return
 	}
 
 	c.JSON(201, gin.H{
-		"message": "Accrual recorded successfully",
-		"accrual": accrual,
+		"message":  fmt.Sprintf("Accrual recorded for %d month(s)", len(accruals)),
+		"accruals": accruals,
 	})
 }
 
@@ -342,7 +194,7 @@ func GetAllAccrualsHandler(c *gin.Context) {
 // that hasn't matured, closed, or been cancelled.
 // RunAccrualsForAllHandler runs one day's profit accrual across every active fixed deposit.
 // @Summary      Run accrual for all fixed deposits
-// @Description  Accrues one day of profit for every fixed deposit that hasn't matured, closed, or been cancelled
+// @Description  Catches every fixed deposit that hasn't matured, closed, or been cancelled up to a date, posting one journal entry per elapsed calendar month not yet recorded
 // @Tags         accruals
 // @Accept       json
 // @Produce      json
@@ -357,10 +209,10 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 	}
 	_ = c.ShouldBindJSON(&body)
 
-	accrualDate := time.Now()
+	asOf := time.Now()
 	var err error
 	if body.AccrualDate != "" {
-		accrualDate, err = time.Parse("02-01-2006", body.AccrualDate)
+		asOf, err = time.Parse("02-01-2006", body.AccrualDate)
 		if err != nil {
 			c.JSON(400, gin.H{"error": "Invalid accrual_date, expected format DD-MM-YYYY"})
 			return
@@ -368,23 +220,23 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 	}
 
 	var fixedDeposits []models.FixedDeposit
-	initializers.DB.Where("status NOT IN ?", []string{"MATURED", "CLOSED", "CANCELLED"}).Find(&fixedDeposits)
+	initializers.DB.Preload("Bank").Where("status NOT IN ?", []string{"MATURED", "CLOSED", "CANCELLED"}).Find(&fixedDeposits)
 
 	created := 0
 	skippedCount := 0
 	var failures []string
 
 	for _, fd := range fixedDeposits {
-		_, skipped, err := accrueRange(fd, accrualDate, accrualDate)
+		accruals, err := AccrueFixedDepositSchedule(fd, asOf)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %s", fd.DepositNumber, err.Error()))
 			continue
 		}
-		if skipped {
+		if len(accruals) == 0 {
 			skippedCount++
 			continue
 		}
-		created++
+		created += len(accruals)
 	}
 
 	c.JSON(200, gin.H{
@@ -402,6 +254,15 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.FixedDepositTransaction, error) {
 	var unpaidAccruals []models.FixedDepositAccrual
 	initializers.DB.Where("fixed_deposit_id = ? AND status = ?", fd.ID, "CALCULATED").Find(&unpaidAccruals)
+	return payoutSpecificAccruals(fd, unpaidAccruals, receivedDate)
+}
+
+// payoutSpecificAccruals sums a specific set of unpaid accruals for a fixed
+// deposit into a single profit transaction dated receivedDate, marks those
+// accruals "POSTED", and posts a journal entry. Used by both the full-payout
+// and per-month-payout flows.
+func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepositAccrual, receivedDate time.Time) (*models.FixedDepositTransaction, error) {
+	unpaidAccruals := accruals
 
 	if len(unpaidAccruals) == 0 {
 		return nil, nil
@@ -514,13 +375,108 @@ func RunPayoutHandler(c *gin.Context) {
 	})
 }
 
+// ReceiveMonthlyProfitHandler receives profit for specific months — pass one or
+// more accrual IDs (the months you want to receive profit for) and they're paid
+// out as one transaction dated received_date, each marked POSTED. The months must
+// all be CALCULATED (unpaid) and belong to the same fixed deposit.
+// @Summary      Receive profit for specific months
+// @Description  Pays out profit for one or more specific accrual months (by ID), posting one transaction and journal entry for all of them together
+// @Tags         accruals
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id    path      string  true  "Fixed Deposit ID"
+// @Param        body  body      object{accrual_ids=[]string,received_date=string}  true  "Accrual IDs (UUIDs) and optional date in DD-MM-YYYY format"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/fixeddeposits/{id}/profit/receive-monthly [post]
+func ReceiveMonthlyProfitHandler(c *gin.Context) {
+	fixedDepositID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid fixed deposit id"})
+		return
+	}
+
+	var body struct {
+		AccrualIDs  []string `json:"accrual_ids"`
+		ReceivedDate string   `json:"received_date"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(400, gin.H{"error": "Missing or invalid request body"})
+		return
+	}
+
+	if len(body.AccrualIDs) == 0 {
+		c.JSON(400, gin.H{"error": "At least one accrual_id is required"})
+		return
+	}
+
+	receivedDate := time.Now()
+	if body.ReceivedDate != "" {
+		receivedDate, err = time.Parse("02-01-2006", body.ReceivedDate)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid received_date, expected format DD-MM-YYYY"})
+			return
+		}
+	}
+
+	var fixedDeposit models.FixedDeposit
+	initializers.DB.Preload("Portfolio.Client").Preload("Portfolio.CustodianBank").Preload("Bank").
+		First(&fixedDeposit, "id = ?", fixedDepositID)
+	if fixedDeposit.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Fixed deposit not found"})
+		return
+	}
+
+	accrualUUIDs := make([]uuid.UUID, 0, len(body.AccrualIDs))
+	for _, id := range body.AccrualIDs {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			c.JSON(400, gin.H{"error": fmt.Sprintf("Invalid accrual ID: %s", id)})
+			return
+		}
+		accrualUUIDs = append(accrualUUIDs, parsed)
+	}
+
+	var selectedAccruals []models.FixedDepositAccrual
+	initializers.DB.Where("id IN ? AND fixed_deposit_id = ? AND status = ?", accrualUUIDs, fixedDepositID, "CALCULATED").
+		Find(&selectedAccruals)
+
+	if len(selectedAccruals) == 0 {
+		c.JSON(400, gin.H{"error": "No unpaid accruals found with the given IDs for this deposit"})
+		return
+	}
+
+	if len(selectedAccruals) != len(body.AccrualIDs) {
+		c.JSON(400, gin.H{"error": fmt.Sprintf("Found %d accruals, but you requested %d — check IDs and that all are CALCULATED (unpaid)", len(selectedAccruals), len(body.AccrualIDs))})
+		return
+	}
+
+	transaction, err := payoutSpecificAccruals(fixedDeposit, selectedAccruals, receivedDate)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Failed to record profit receipt: " + err.Error()})
+		return
+	}
+	if transaction == nil {
+		c.JSON(200, gin.H{"message": "No profit to receive"})
+		return
+	}
+
+	c.JSON(201, gin.H{
+		"message":     fmt.Sprintf("Profit receipt recorded for %d month(s)", len(selectedAccruals)),
+		"transaction": transaction,
+	})
+}
+
 // ReceiveProfitHandler records that accrued profit on a fixed deposit has
 // actually been received, on a specific date. It pays out every unpaid
 // ("CALCULATED") accrual as a single profit transaction dated received_date,
 // and posts the corresponding journal entry splitting the receipt between
 // the client's and SIBK's profit share.
-// @Summary      Receive profit on a fixed deposit
-// @Description  Records that accrued profit was received on a specific date, paying out every unpaid accrual and posting the client/SIBK split journal entry
+// @Summary      Receive all profit on a fixed deposit
+// @Description  Records that all accrued profit was received on a specific date, paying out every unpaid accrual and posting the client/SIBK split journal entry
 // @Tags         accruals
 // @Accept       json
 // @Produce      json
@@ -617,3 +573,7 @@ func RunPayoutsForAllHandler(c *gin.Context) {
 		"failures":     failures,
 	})
 }
+
+// Custody fee payment now lives in handlers/payables.go — PayCustodyFeesHandler
+// there settles real outstanding FixedDepositCustodyFee rows rather than
+// accepting an arbitrary typed amount.

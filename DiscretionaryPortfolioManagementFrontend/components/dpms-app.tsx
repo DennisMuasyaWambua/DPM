@@ -29,7 +29,7 @@ const modules: Module[] = [
   { id: "profit-and-loss", label: "Profit & loss", group: "Accounting", icon: LineChart },
   { id: "cash-flow", label: "Cash flow statement", group: "Accounting", icon: ArrowRightLeft },
   { id: "opening-balances", label: "Opening balances", group: "Accounting", icon: FileSpreadsheet, template: true, upload: true },
-  { id: "charges", label: "Portfolio charges", group: "Administration", icon: CircleDollarSign },
+  { id: "payables", label: "Payables", group: "Administration", icon: CircleDollarSign },
   { id: "banks", label: "Banks", group: "Administration", icon: Building2, list: "/api/getbanks", singular: "bank", creates: "/api/createbank" },
   { id: "settings", label: "Settings", group: "Administration", icon: Settings },
 ]
@@ -42,7 +42,7 @@ const moduleMeta: Record<string, { description: string; columns: string[]; paylo
   "chart-of-accounts": { description: "Accounting classification used by portfolio operations.", columns: ["account_code", "account_name", "description", "account_type", "level", "statement", "normal_balance", "currency"], payload: { account_code: "", account_name: "", description: "", account_type: "ASSET", level: "Account", statement: "BS", normal_balance: "Dr", currency: "KES" } },
   journals: { description: "Read-only accounting journal history from the backend.", columns: ["entry_number", "entry_date", "description", "source_type", "status", "total_debit", "total_credit"] },
   "journal-lines": { description: "Transaction-level debit and credit detail.", columns: ["account.account_code", "account.account_name", "debit", "credit", "currency", "description", "created_at"] },
-  banks: { description: "Maintain custodial bank reference information.", columns: ["bank_code", "name", "branch_name", "swift_code", "country_code", "address", "email", "phone"], payload: { bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "" } },
+  banks: { description: "Maintain custodial bank reference information.", columns: ["bank_code", "name", "branch_name", "swift_code", "country_code", "custody_fee_basis", "custody_fee_rate_pct", "email", "phone"], payload: { bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "" } },
 }
 
 const operationFor: Record<string, { path: string; method: string; body?: Record<string, unknown>; label: string; bulk?: boolean }[]> = {
@@ -331,7 +331,7 @@ export function DpmsApp() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active === "dashboard" ? "Overview" : active === "portfolio-detail" ? "Portfolio details" : current.label}</strong></div></div><div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search the current view" placeholder="Search records..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>/</kbd></label><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><div className="user-menu"><div className="user-avatar">{userName.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>{userName}</strong><span>{previewMode ? "Read-only preview" : "Investment operations"}</span></div><button onClick={previewMode ? exitPreview : logout} className="logout-button" title={previewMode ? "Exit preview" : "Sign out"} aria-label={previewMode ? "Exit preview" : "Sign out"}><LogOut size={17} /></button></div></div></header>
         <div className="page-content">
           {previewMode && <div className="notice-banner preview-mode-banner" role="status"><div className="notice-icon"><ShieldCheck size={18} /></div><div><strong>Read-only screen preview</strong><span>No API URL or sign-in is needed to navigate. Live records and actions require an authenticated backend connection.</span></div><button onClick={exitPreview}>Exit preview <ArrowRight size={15} /></button></div>}
-          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "charges" ? <PortfolioChargesPage apiUrl={apiUrl} token={token} /> : active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
+          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
             <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => setSearch("")}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
@@ -458,6 +458,8 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
   const [receiveDate, setReceiveDate] = useState(todayISODate())
   const [scheduleDepositId, setScheduleDepositId] = useState<string | null>(null)
   const [scheduleDepositLabel, setScheduleDepositLabel] = useState("")
+  const [selectedMonthIds, setSelectedMonthIds] = useState<Set<string>>(new Set())
+  const [receiveMonthDate, setReceiveMonthDate] = useState(todayISODate())
   const [startDate, setStartDate] = useState(firstOfMonthISODate())
   const [endDate, setEndDate] = useState(todayISODate())
   const periodParams = `start_date=${encodeURIComponent(toDMY(startDate))}&end_date=${encodeURIComponent(toDMY(endDate))}`
@@ -480,16 +482,32 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
 
   const scheduleQuery = useQuery({
     queryKey: ["accrual-schedule", apiUrl, token, scheduleDepositId],
-    queryFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(scheduleDepositId || "")}/accruals`, {}, token)).data,
+    queryFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(scheduleDepositId || "")}/schedule`, {}, token)).data,
     enabled: !!token && !!scheduleDepositId,
     retry: false,
   })
-  const scheduleRows = useMemo(() => withReceivedFlag(unwrapCollection(scheduleQuery.data)), [scheduleQuery.data])
+  const scheduleRows = useMemo(() => {
+    const payload = scheduleQuery.data as Record<string, unknown> | undefined
+    const months = (payload?.schedule as Record<string, unknown>[] | null | undefined) || []
+    return months.map((month) => ({ ...month, id: String(month.period) }))
+  }, [scheduleQuery.data])
 
   const receiveMutation = useMutation({
     mutationFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(receivingDepositId || "")}/profit/receive`, { method: "POST", body: JSON.stringify({ received_date: toDMY(receiveDate) }) }, token)).data,
     onSuccess: () => {
       setReceivingDepositId(null)
+      queryClient.invalidateQueries({ queryKey: ["accruals-page"] })
+    },
+  })
+
+  const receiveMonthlyMutation = useMutation({
+    mutationFn: async () => {
+      const accrualIds = Array.from(selectedMonthIds)
+      return (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(scheduleDepositId || "")}/profit/receive-monthly`, { method: "POST", body: JSON.stringify({ accrual_ids: accrualIds, received_date: toDMY(receiveMonthDate) }) }, token)).data
+    },
+    onSuccess: () => {
+      setSelectedMonthIds(new Set())
+      queryClient.invalidateQueries({ queryKey: ["accrual-schedule", apiUrl, token, scheduleDepositId] })
       queryClient.invalidateQueries({ queryKey: ["accruals-page"] })
     },
   })
@@ -550,10 +568,38 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
     {scheduleDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setScheduleDepositId(null) }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
         <div className="modal-header"><div><span className="eyebrow">Accrual schedule</span><h2 id="schedule-modal-title">Monthly accrual schedule — {scheduleDepositLabel}</h2></div><button className="icon-button" onClick={() => setScheduleDepositId(null)} aria-label="Close dialog"><X size={18} /></button></div>
-        <p className="modal-description">Every monthly accrual period recorded for this deposit, most recent first. Click a row to see the posting behind it.</p>
+        <p className="modal-description">Select months to receive profit for, or click a posted row to see the posting behind it.</p>
         {scheduleQuery.isLoading ? <div className="detail-loading"><LoaderCircle className="spin" size={18} />Loading accrual schedule…</div>
           : scheduleQuery.error ? <ErrorNotice message={readError(scheduleQuery.error)} />
-          : scheduleRows.length ? <DataTable rows={scheduleRows} columns={DEPOSIT_ACCRUAL_COLUMNS} onSelect={handleSelectScheduleRow} /> : <EmptyState title="No accrual periods recorded" description="This deposit has no accrual history yet." />}
+          : scheduleRows.length ? <>
+            <div style={{ maxHeight: "300px", overflowY: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead><tr style={{ borderBottom: "1px solid #ccc", textAlign: "left" }}><th style={{ padding: "8px" }}>Select</th><th style={{ padding: "8px" }}>Month</th><th style={{ padding: "8px" }}>Accrued profit</th><th style={{ padding: "8px" }}>Custody fee</th><th style={{ padding: "8px" }}>Status</th></tr></thead>
+                <tbody>
+                  {scheduleRows.map((month: any) => {
+                    const isUnpaid = !Boolean(getField(month, "posted"))
+                    const monthId = String(month.id || "")
+                    const isSelected = selectedMonthIds.has(monthId)
+                    const custodyFee = Number(getField(month, "custody_fee_total") || 0)
+                    return (
+                      <tr key={monthId} style={{ borderBottom: "1px solid #eee", cursor: isUnpaid ? "pointer" : "default", backgroundColor: isSelected ? "#f0f8ff" : "transparent" }} onClick={() => { if (isUnpaid) setSelectedMonthIds(prev => { const next = new Set(prev); if (next.has(monthId)) next.delete(monthId); else next.add(monthId); return next }) }}>
+                        <td style={{ padding: "8px", textAlign: "center" }}><input type="checkbox" checked={isSelected} disabled={!isUnpaid} onChange={() => {}} /></td>
+                        <td style={{ padding: "8px" }}>{String(getField(month, "label") || monthId)}</td>
+                        <td style={{ padding: "8px" }}>{formatAmount(Number(getField(month, "accrued_profit") || 0))}</td>
+                        <td style={{ padding: "8px" }}>{custodyFee > 0 ? formatAmount(custodyFee) : "—"}</td>
+                        <td style={{ padding: "8px" }}>{Boolean(getField(month, "posted")) ? "✓ Received" : "○ Pending"}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {selectedMonthIds.size > 0 && <>
+              <label className="field-label" style={{ marginTop: "12px" }}>Receive date<input type="date" value={receiveMonthDate} onChange={(event) => setReceiveMonthDate(event.target.value)} /></label>
+              {receiveMonthlyMutation.error && <ErrorNotice message={readError(receiveMonthlyMutation.error)} />}
+            </>}
+            <div className="modal-footer"><button className="secondary-button" onClick={() => setScheduleDepositId(null)}>Close</button><button className="primary-button" disabled={selectedMonthIds.size === 0 || receiveMonthlyMutation.isPending} onClick={() => receiveMonthlyMutation.mutate()}>{receiveMonthlyMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{receiveMonthlyMutation.isPending ? "Processing" : `Receive ${selectedMonthIds.size} month(s)`}</button></div>
+          </> : <EmptyState title="No accrual schedule" description="This deposit has no term to schedule (check its placement and maturity dates)." />}
       </section>
     </div>}
   </section>
@@ -702,83 +748,121 @@ function OpeningBalanceLinesPreviewTable({ preview, rows }: { preview: Record<st
     </tbody></table></div> : <EmptyState title="No rows found" description="No data rows were found in the uploaded file." />}
   </div>
 }
-function PortfolioChargesPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
+function PayablesPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
   const queryClient = useQueryClient()
   const [portfolioId, setPortfolioId] = useState("")
-  const [formError, setFormError] = useState("")
-  const [form, setForm] = useState({ charge_type: "FEE", name: "", description: "", calculation_method: "PERCENTAGE", rate: "", amount: "", currency: "KES", frequency: "MONTHLY", effective_date: "", end_date: "" })
+  const [selectedFeeIds, setSelectedFeeIds] = useState<Set<string>>(new Set())
+  const [settlementDate, setSettlementDate] = useState(todayISODate())
 
-  const chargesQuery = useQuery({
-    queryKey: ["portfolio-charges", apiUrl, token, portfolioId],
-    queryFn: async () => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/charges`, {}, token)).data,
+  const portfoliosQuery = useQuery({ queryKey: ["portfolios-for-payables", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getportfolios", {}, token)).data, enabled: !!token, retry: false })
+  const portfolioOptions = unwrapCollection(portfoliosQuery.data)
+
+  const payablesQuery = useQuery({
+    queryKey: ["portfolio-payables", apiUrl, token, portfolioId],
+    queryFn: async () => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/payables`, {}, token)).data,
     enabled: !!token && !!portfolioId,
     retry: false,
   })
-  const charges = unwrapCollection(chargesQuery.data)
+  const payables = (payablesQuery.data as Record<string, unknown> | undefined)?.payables as Record<string, unknown> | undefined
+  const outstandingFees = ((payables?.custody_fees as Record<string, unknown>[] | null | undefined) || [])
+  const sibkOutstanding = ((payables?.sibk_share as Record<string, unknown>[] | null | undefined) || [])
+  const clientOutstanding = ((payables?.client_share as Record<string, unknown>[] | null | undefined) || [])
 
-  function invalidate() { queryClient.invalidateQueries({ queryKey: ["portfolio-charges", apiUrl, token, portfolioId] }) }
+  const allPayablesQuery = useQuery({
+    queryKey: ["all-payables", apiUrl, token],
+    queryFn: async () => (await apiRequest(apiUrl, "/api/payables", {}, token)).data,
+    enabled: !!token && !portfolioId,
+    retry: false,
+  })
+  const allPayablesRows = ((allPayablesQuery.data as Record<string, unknown> | undefined)?.portfolios as Record<string, unknown>[] | null | undefined) || []
 
-  const createMutation = useMutation({
-    mutationFn: async () => {
-      const body: Record<string, unknown> = { charge_type: form.charge_type, name: form.name, description: form.description, calculation_method: form.calculation_method, currency: form.currency, frequency: form.frequency, effective_date: form.effective_date }
-      if (form.calculation_method === "PERCENTAGE") body.rate = form.rate
-      else body.amount = form.amount
-      if (form.end_date) body.end_date = form.end_date
-      return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/charges`, { method: "POST", body: JSON.stringify(body) }, token)).data
-    },
-    onSuccess: () => { setForm({ charge_type: "FEE", name: "", description: "", calculation_method: "PERCENTAGE", rate: "", amount: "", currency: form.currency, frequency: "MONTHLY", effective_date: "", end_date: "" }); setFormError(""); invalidate() },
-    onError: (error) => setFormError(readError(error)),
-  })
-  const statusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => (await apiRequest(apiUrl, `/api/charges/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify({ status }) }, token)).data,
-    onSuccess: invalidate,
-  })
-  const deleteMutation = useMutation({
-    mutationFn: async (id: string) => (await apiRequest(apiUrl, `/api/charges/${encodeURIComponent(id)}`, { method: "DELETE" }, token)).data,
-    onSuccess: invalidate,
-  })
-
-  function submit() {
-    if (!token || !portfolioId) { setFormError("Enter a portfolio ID first."); return }
-    if (!form.name || !form.effective_date) { setFormError("Name and effective date are required."); return }
-    if (form.calculation_method === "PERCENTAGE" && !form.rate) { setFormError("Enter a rate for a percentage charge."); return }
-    if (form.calculation_method === "FIXED" && !form.amount) { setFormError("Enter an amount for a fixed charge."); return }
-    setFormError("")
-    createMutation.mutate()
+  function invalidatePayables() {
+    queryClient.invalidateQueries({ queryKey: ["portfolio-payables", apiUrl, token, portfolioId] })
+    queryClient.invalidateQueries({ queryKey: ["all-payables", apiUrl, token] })
   }
 
-  return <section><PageHeader title="Portfolio charges" description="Set fees, charges, and taxes on a client's portfolio." />
+  const payCustodyFeesMutation = useMutation({
+    mutationFn: async () => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/custody-fees/pay`, { method: "POST", body: JSON.stringify({ fee_ids: Array.from(selectedFeeIds), payment_date: toDMY(settlementDate) }) }, token)).data,
+    onSuccess: () => { setSelectedFeeIds(new Set()); invalidatePayables() },
+  })
+  const claimSIBKMutation = useMutation({
+    mutationFn: async (currency: string) => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/sibk-share/claim`, { method: "POST", body: JSON.stringify({ currency, date: toDMY(settlementDate) }) }, token)).data,
+    onSuccess: invalidatePayables,
+  })
+  const payoutClientMutation = useMutation({
+    mutationFn: async (currency: string) => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/client-share/payout`, { method: "POST", body: JSON.stringify({ currency, date: toDMY(settlementDate) }) }, token)).data,
+    onSuccess: invalidatePayables,
+  })
+
+  return <section><PageHeader title="Payables" description="Pay the custodian, claim SIBK's management-fee share, or pay out the client's undistributed profit." />
     <div className="workflow-card" style={{ marginBottom: 14 }}>
-      <label className="field-label">Portfolio ID<input value={portfolioId} onChange={(event) => setPortfolioId(event.target.value)} placeholder="Enter portfolio ID" disabled={!token} /></label>
+      <label className="field-label">Portfolio<select value={portfolioId} onChange={(event) => setPortfolioId(event.target.value)} disabled={!token || portfoliosQuery.isLoading}>
+        <option value="">All portfolios</option>
+        {portfolioOptions.map((item) => { const id = getId(item); const code = String(getField(item, "portfolio_code") || ""); const name = String(getField(item, "name") || ""); return <option key={id} value={id}>{code ? `${code} — ${name}` : name || id}</option> })}
+      </select></label>
+      <p className="modal-description" style={{ marginTop: 6 }}>Showing all portfolios by default. Select one to settle its outstanding payables.</p>
     </div>
-    <div className="operations-grid">
-      <section className="workflow-card">
-        <div className="panel-title"><strong>New charge</strong><span>Submit a fee, charge, or tax to the connected backend</span></div>
-        <label className="field-label">Type<select value={form.charge_type} disabled={!token} onChange={(event) => setForm({ ...form, charge_type: event.target.value })}><option value="FEE">Fee</option><option value="CHARGE">Charge</option><option value="TAX">Tax</option></select></label>
-        <label className="field-label">Name<input value={form.name} disabled={!token} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Management fee" /></label>
-        <label className="field-label">Description<input value={form.description} disabled={!token} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Optional" /></label>
-        <label className="field-label">Calculation method<select value={form.calculation_method} disabled={!token} onChange={(event) => setForm({ ...form, calculation_method: event.target.value })}><option value="PERCENTAGE">Percentage</option><option value="FIXED">Fixed amount</option></select></label>
-        {form.calculation_method === "PERCENTAGE" ? <label className="field-label">Rate (%)<input value={form.rate} disabled={!token} onChange={(event) => setForm({ ...form, rate: event.target.value })} placeholder="e.g. 1.5" /></label> : <label className="field-label">Amount<input value={form.amount} disabled={!token} onChange={(event) => setForm({ ...form, amount: event.target.value })} placeholder="e.g. 5000" /></label>}
-        <label className="field-label">Currency<input value={form.currency} disabled={!token} onChange={(event) => setForm({ ...form, currency: event.target.value })} /></label>
-        <label className="field-label">Frequency<select value={form.frequency} disabled={!token} onChange={(event) => setForm({ ...form, frequency: event.target.value })}><option value="ONE_OFF">One-off</option><option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option><option value="ANNUAL">Annual</option><option value="PER_TRANSACTION">Per transaction</option></select></label>
-        <label className="field-label">Effective date<input type="date" value={form.effective_date} disabled={!token} onChange={(event) => setForm({ ...form, effective_date: event.target.value })} /></label>
-        <label className="field-label">End date <span className="optional-label">optional</span><input type="date" value={form.end_date} disabled={!token} onChange={(event) => setForm({ ...form, end_date: event.target.value })} /></label>
-        {formError && <ErrorNotice message={formError} />}
-        <button className="primary-button" disabled={!token || createMutation.isPending} onClick={submit}>{createMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}Create charge</button>
-      </section>
-      <section className="workflow-card">
-        <div className="panel-title"><strong>Guidance</strong><span>How portfolio charges work</span></div>
-        <div className="control-list">
-          <div><span className="control-icon"><CircleDollarSign size={17} /></span><div><b>Percentage charges</b><small>Rate is applied against the portfolio's value at the configured frequency</small></div></div>
-          <div><span className="control-icon"><Wallet size={17} /></span><div><b>Fixed charges</b><small>A flat amount in the charge's own currency</small></div></div>
-          <div><span className="control-icon"><ShieldCheck size={17} /></span><div><b>Status</b><small>Inactive charges are kept for history but no longer applied</small></div></div>
-        </div>
-      </section>
-    </div>
-    <section className="data-panel">
-      <div className="panel-toolbar"><div className="panel-title"><strong>Charges register</strong><span>{!portfolioId ? "Enter a portfolio ID to load charges" : chargesQuery.isLoading ? "Loading records" : `${charges.length} records`}</span></div><button className="secondary-button compact" disabled={!token || !portfolioId} onClick={() => { if (token) void chargesQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
-      {!portfolioId ? <EmptyState title="No portfolio selected" description="Enter a portfolio ID above to view and manage its charges." /> : chargesQuery.isLoading ? <TableSkeleton /> : chargesQuery.error ? <ErrorState message={readError(chargesQuery.error)} onRetry={() => chargesQuery.refetch()} apiUrl={apiUrl} /> : charges.length ? <div className="table-scroll"><table><thead><tr><th>Type</th><th>Name</th><th>Method</th><th>Rate</th><th>Amount</th><th>Currency</th><th>Frequency</th><th>Effective date</th><th>Status</th><th aria-label="Actions" /></tr></thead><tbody>{charges.map((item, index) => { const row = item as Record<string, unknown>; const id = getId(item); const isActive = String(row.status || "").toLowerCase() === "active"; return <tr key={id || index}><td>{displayValue(row.charge_type)}</td><td>{displayValue(row.name)}</td><td>{displayValue(row.calculation_method)}</td><td>{displayValue(row.rate)}</td><td>{formatAmount(row.amount)}</td><td>{displayValue(row.currency)}</td><td>{displayValue(row.frequency)}</td><td>{formatDateDisplay(row.effective_date)}</td><td><span className={`status-chip ${isActive ? "status-active" : ""}`}>{displayValue(row.status)}</span></td><td><div className="table-actions"><button className="secondary-button compact" disabled={statusMutation.isPending} onClick={() => statusMutation.mutate({ id, status: isActive ? "INACTIVE" : "ACTIVE" })}>{isActive ? "Deactivate" : "Activate"}</button><button className="secondary-button compact" disabled={deleteMutation.isPending} onClick={() => { if (window.confirm(`Delete charge "${displayValue(row.name)}"? This cannot be undone.`)) deleteMutation.mutate(id) }}><X size={13} />Delete</button></div></td></tr> })}</tbody></table></div> : <EmptyState title="No charges yet" description="This portfolio has no fees, charges, or taxes configured." />}
-    </section>
+    {!portfolioId && <section className="data-panel" style={{ marginBottom: 14 }}>
+      <div className="panel-toolbar"><div className="panel-title"><strong>Outstanding payables — all portfolios</strong><span>{allPayablesQuery.isLoading ? "Loading" : "Select a portfolio above to pay, claim, or distribute any of these"}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void allPayablesQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
+      {allPayablesQuery.isLoading ? <TableSkeleton /> : allPayablesQuery.error ? <ErrorState message={readError(allPayablesQuery.error)} onRetry={() => allPayablesQuery.refetch()} apiUrl={apiUrl} /> : allPayablesRows.length ? <div className="table-scroll"><table><thead><tr><th>Portfolio</th><th>Client</th><th>Custody fees</th><th>SIBK share</th><th>Client share</th></tr></thead><tbody>
+        {allPayablesRows.map((row) => {
+          const payablesRow = row.payables as Record<string, unknown> | undefined
+          const custody = ((payablesRow?.custody_fees as Record<string, unknown>[] | null | undefined) || [])
+          const sibk = ((payablesRow?.sibk_share as Record<string, unknown>[] | null | undefined) || [])
+          const clientShare = ((payablesRow?.client_share as Record<string, unknown>[] | null | undefined) || [])
+          const sumBy = (rows: Record<string, unknown>[], key: string) => { const byCurrency = new Map<string, number>(); rows.forEach((r) => { const c = String(r.currency || ""); byCurrency.set(c, (byCurrency.get(c) || 0) + (parseFloat(String(r[key] ?? 0)) || 0)) }); return Array.from(byCurrency.entries()).map(([c, v]) => `${c} ${formatAmount(v)}`).join(" · ") || "—" }
+          return <tr key={String(row.portfolio_id)} style={{ cursor: "pointer" }} onClick={() => setPortfolioId(String(row.portfolio_id))}>
+            <td>{displayValue(row.portfolio_code)} — {displayValue(row.portfolio_name)}</td>
+            <td>{displayValue(row.client_name)}</td>
+            <td>{sumBy(custody, "total_fee")}</td>
+            <td>{sumBy(sibk, "balance")}</td>
+            <td>{sumBy(clientShare, "balance")}</td>
+          </tr>
+        })}
+      </tbody></table></div> : <EmptyState title="Nothing outstanding" description="No portfolio currently has an unpaid custody fee, SIBK share, or client share." />}
+    </section>}
+    {portfolioId && <section className="data-panel" style={{ marginBottom: 14 }}>
+      <div className="panel-toolbar"><div className="panel-title"><strong>Outstanding payables</strong><span>{payablesQuery.isLoading ? "Loading" : "Pay the custodian, claim SIBK's share, or pay out the client's share"}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void payablesQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
+      {payablesQuery.isLoading ? <TableSkeleton /> : payablesQuery.error ? <ErrorState message={readError(payablesQuery.error)} onRetry={() => payablesQuery.refetch()} apiUrl={apiUrl} /> : <>
+        <label className="field-label" style={{ maxWidth: 220 }}>Settlement date<input type="date" value={settlementDate} onChange={(event) => setSettlementDate(event.target.value)} /></label>
+
+        <div className="panel-title" style={{ marginTop: 14 }}><strong>Custody fees owed to the bank</strong></div>
+        {outstandingFees.length ? <>
+          <div className="table-scroll"><table><thead><tr><th aria-label="Select" /><th>Deposit</th><th>Bank</th><th>Period</th><th>Currency</th><th>Fee</th></tr></thead><tbody>
+            {outstandingFees.map((fee) => {
+              const id = String(fee.id || "")
+              const checked = selectedFeeIds.has(id)
+              return <tr key={id}>
+                <td><input type="checkbox" checked={checked} onChange={() => setSelectedFeeIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })} /></td>
+                <td>{displayValue(fee.deposit_number)}</td>
+                <td>{displayValue(fee.bank_name)}</td>
+                <td>{formatDateDisplay(fee.period_start)} – {formatDateDisplay(fee.period_end)}</td>
+                <td>{displayValue(fee.currency)}</td>
+                <td>{formatAmount(fee.total_fee)}</td>
+              </tr>
+            })}
+          </tbody></table></div>
+          {payCustodyFeesMutation.error && <ErrorNotice message={readError(payCustodyFeesMutation.error)} />}
+          <button className="primary-button" style={{ marginTop: 10 }} disabled={selectedFeeIds.size === 0 || payCustodyFeesMutation.isPending} onClick={() => payCustodyFeesMutation.mutate()}>{payCustodyFeesMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{payCustodyFeesMutation.isPending ? "Processing" : `Pay ${selectedFeeIds.size} selected fee(s)`}</button>
+        </> : <EmptyState title="No outstanding custody fees" description="Every billed custody fee for this portfolio has already been paid." />}
+
+        <div className="panel-title" style={{ marginTop: 20 }}><strong>Claim SIBK's management-fee share</strong></div>
+        {sibkOutstanding.length ? <div className="metrics-grid">{sibkOutstanding.map((row) => <article className="metric-card" key={String(row.currency)}>
+          <div className="metric-top"><span>{displayValue(row.currency)} outstanding</span></div>
+          <strong>{formatAmount(row.balance)}</strong>
+          <button className="secondary-button compact" style={{ marginTop: 8 }} disabled={claimSIBKMutation.isPending} onClick={() => claimSIBKMutation.mutate(String(row.currency))}>{claimSIBKMutation.isPending ? <LoaderCircle className="spin" size={13} /> : <ArrowDownLeft size={13} />}Claim</button>
+        </article>)}</div> : <EmptyState title="Nothing to claim" description="SIBK has no outstanding management-fee share for this portfolio." />}
+        {claimSIBKMutation.error && <ErrorNotice message={readError(claimSIBKMutation.error)} />}
+
+        <div className="panel-title" style={{ marginTop: 20 }}><strong>Pay out the client's share</strong></div>
+        {clientOutstanding.length ? <div className="metrics-grid">{clientOutstanding.map((row) => <article className="metric-card" key={String(row.currency)}>
+          <div className="metric-top"><span>{displayValue(row.currency)} outstanding</span></div>
+          <strong>{formatAmount(row.balance)}</strong>
+          <button className="secondary-button compact" style={{ marginTop: 8 }} disabled={payoutClientMutation.isPending} onClick={() => payoutClientMutation.mutate(String(row.currency))}>{payoutClientMutation.isPending ? <LoaderCircle className="spin" size={13} /> : <ArrowDownLeft size={13} />}Pay out</button>
+        </article>)}</div> : <EmptyState title="Nothing to pay out" description="The client has no undistributed profit share for this portfolio." />}
+        {payoutClientMutation.error && <ErrorNotice message={readError(payoutClientMutation.error)} />}
+      </>}
+    </section>}
   </section>
 }
 function ClientCreateForm({ pending, error, onCancel, onSubmit }: { pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
@@ -834,12 +918,12 @@ function PortfolioCreateForm({ apiUrl, token, pending, error, onCancel, onSubmit
   </>
 }
 function BankCreateForm({ pending, error, onCancel, onSubmit }: { pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
-  const [form, setForm] = useState({ bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "" })
+  const [form, setForm] = useState({ bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "" })
   const [localError, setLocalError] = useState("")
   function submit() {
     if (!form.bank_code || !form.name) { setLocalError("Bank code and name are required."); return }
     setLocalError("")
-    onSubmit({ bank_code: form.bank_code, name: form.name, branch_name: form.branch_name, swift_code: form.swift_code, country_code: form.country_code, address: form.address, email: form.email, phone: form.phone })
+    onSubmit({ bank_code: form.bank_code, name: form.name, branch_name: form.branch_name, swift_code: form.swift_code, country_code: form.country_code, address: form.address, email: form.email, phone: form.phone, custody_fee_basis: form.custody_fee_basis, custody_fee_rate_pct: form.custody_fee_rate_pct, custody_fee_excise_duty_pct: form.custody_fee_excise_duty_pct, custody_fee_vat_pct: form.custody_fee_vat_pct })
   }
   return <>
     <p className="modal-description">Register a new custodial bank. Fields marked required must be completed before submitting.</p>
@@ -851,9 +935,28 @@ function BankCreateForm({ pending, error, onCancel, onSubmit }: { pending: boole
     <label className="field-label">Address<input value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} placeholder="Optional" /></label>
     <label className="field-label">Email<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="Optional" /></label>
     <label className="field-label">Phone<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} placeholder="Optional" /></label>
+    <CustodyFeeFormulaFields form={form} setForm={setForm} />
     {(localError || error) && <ErrorNotice message={localError || error} />}
     <div className="modal-footer"><button className="secondary-button" onClick={onCancel}>Cancel</button><button className="primary-button" disabled={pending} onClick={submit}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{pending ? "Submitting" : "Create bank"}</button></div>
   </>
+}
+// CustodyFeeFormulaFields lets the user key in a custodian bank's own
+// custody fee billing formula: which basis it's struck on (a twelfth of an
+// annual rate on the principal, or a straight percentage of the month's own
+// profit), the rate itself, and any excise duty / VAT gross-up on top of
+// it. Absa: PRINCIPAL, 0.1, 20, 16. BOA: PROFIT, 1, 0, 0.
+function CustodyFeeFormulaFields<T extends { custody_fee_basis: string; custody_fee_rate_pct: string; custody_fee_excise_duty_pct: string; custody_fee_vat_pct: string }>({ form, setForm }: { form: T; setForm: (next: T) => void }) {
+  return <div className="form-section">
+    <p className="field-label" style={{ marginBottom: 4 }}>Custody fee billing formula</p>
+    <p className="modal-description" style={{ marginTop: 0 }}>How this bank charges custody fees. Leave the rate at 0 for a bank with no custody fee.</p>
+    <label className="field-label">Basis<select value={form.custody_fee_basis} onChange={(event) => setForm({ ...form, custody_fee_basis: event.target.value })}>
+      <option value="PRINCIPAL">Principal — rate% ÷ 12, every month held (e.g. Absa)</option>
+      <option value="PROFIT">Profit — rate% of that month's own profit (e.g. BOA)</option>
+    </select></label>
+    <label className="field-label">Rate %<input type="text" value={form.custody_fee_rate_pct} onChange={(event) => setForm({ ...form, custody_fee_rate_pct: event.target.value })} placeholder="e.g. 0.1 (Absa) or 1 (BOA)" /></label>
+    <label className="field-label">Excise duty % (on the base fee)<input type="text" value={form.custody_fee_excise_duty_pct} onChange={(event) => setForm({ ...form, custody_fee_excise_duty_pct: event.target.value })} placeholder="e.g. 20 — leave blank for none" /></label>
+    <label className="field-label">VAT % (on fee + excise duty)<input type="text" value={form.custody_fee_vat_pct} onChange={(event) => setForm({ ...form, custody_fee_vat_pct: event.target.value })} placeholder="e.g. 16 — leave blank for none" /></label>
+  </div>
 }
 function str(value: unknown): string { return value === null || value === undefined ? "" : String(value) }
 function ClientEditForm({ record, pending, error, onCancel, onSubmit }: { record: Record<string, unknown>; pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
@@ -881,7 +984,7 @@ function ClientEditForm({ record, pending, error, onCancel, onSubmit }: { record
   </>
 }
 function BankEditForm({ record, pending, error, onCancel, onSubmit }: { record: Record<string, unknown>; pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
-  const [form, setForm] = useState({ name: str(record.name), branch_name: str(record.branch_name), swift_code: str(record.swift_code), country_code: str(record.country_code), address: str(record.address), email: str(record.email), phone: str(record.phone), status: str(record.status) })
+  const [form, setForm] = useState({ name: str(record.name), branch_name: str(record.branch_name), swift_code: str(record.swift_code), country_code: str(record.country_code), address: str(record.address), email: str(record.email), phone: str(record.phone), status: str(record.status), custody_fee_basis: str(record.custody_fee_basis) || "PRINCIPAL", custody_fee_rate_pct: str(record.custody_fee_rate_pct), custody_fee_excise_duty_pct: str(record.custody_fee_excise_duty_pct), custody_fee_vat_pct: str(record.custody_fee_vat_pct) })
   const [localError, setLocalError] = useState("")
   function submit() {
     if (!form.name) { setLocalError("Name is required."); return }
@@ -899,6 +1002,7 @@ function BankEditForm({ record, pending, error, onCancel, onSubmit }: { record: 
     <label className="field-label">Email<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
     <label className="field-label">Phone<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
     <label className="field-label">Status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option></select></label>
+    <CustodyFeeFormulaFields form={form} setForm={setForm} />
     {(localError || error) && <ErrorNotice message={localError || error} />}
     <div className="modal-footer"><button className="secondary-button" onClick={onCancel}>Cancel</button><button className="primary-button" disabled={pending} onClick={submit}>{pending ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}{pending ? "Saving" : "Save changes"}</button></div>
   </>

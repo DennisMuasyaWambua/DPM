@@ -40,13 +40,13 @@ func AutoMigrate(){
 		&models.FixedDeposit{},
 		&models.FixedDepositTransaction{},
 		&models.FixedDepositAccrual{},
+		&models.FixedDepositCustodyFee{},
 		&models.FixedDepositInstruction{},
 		&models.ChartOfAccount{},
 		&models.AccountingPeriod{},
 		&models.JournalEntry{},
 		&models.JournalLine{},
 		&models.OpeningBalanceImport{},
-		&models.PortfolioCharge{},
 	)
 }
 func SeedDatabase(){

@@ -4,7 +4,18 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
+)
+
+// Custody fee bases a bank's own billing formula can be struck on — see
+// Bank.CustodyFeeBasis. PRINCIPAL is the twelfth-of-an-annual-rate shape
+// (e.g. Absa: 0.1%/12 of principal, every month held); PROFIT is a straight
+// percentage of whatever that month's own gross profit came to (e.g. BOA:
+// 1% of profit earned).
+const (
+	CustodyFeeBasisPrincipal = "PRINCIPAL"
+	CustodyFeeBasisProfit    = "PROFIT"
 )
 
 type Bank struct {
@@ -18,6 +29,26 @@ type Bank struct {
 	Email       string    `gorm:"size:150" json:"email"`
 	Phone       string    `gorm:"size:30" json:"phone"`
 	Status      string    `gorm:"size:20;not null;default:'ACTIVE'" json:"status"`
+
+	// Custody fee billing formula for fixed deposits held at this bank. Every
+	// bank's fee is worked out the same way — a base fee, then excise duty on
+	// that base, then VAT on the base-plus-excise — but the bank decides what
+	// goes into each step:
+	//
+	//   base fee = CustodyFeeBasis == PRINCIPAL
+	//                ? principal × CustodyFeeRatePct% ÷ 12   (a twelfth of an
+	//                  annual rate, charged every month the deposit is held)
+	//                : month's gross profit × CustodyFeeRatePct%
+	//   excise   = base fee × CustodyFeeExciseDutyPct%
+	//   VAT      = (base fee + excise) × CustodyFeeVATPct%
+	//   total    = base fee + excise + VAT
+	//
+	// Absa: PRINCIPAL, 0.1, 20, 16. BOA: PROFIT, 1, 0, 0 (no gross-up — what
+	// it pays over is already final). A bank with no fee at all is RatePct 0.
+	CustodyFeeBasis         string          `gorm:"size:20;not null;default:'PRINCIPAL'" json:"custody_fee_basis"`
+	CustodyFeeRatePct       decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"custody_fee_rate_pct"`
+	CustodyFeeExciseDutyPct decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"custody_fee_excise_duty_pct"`
+	CustodyFeeVATPct        decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"custody_fee_vat_pct"`
 
 	FixedDeposits []FixedDeposit `gorm:"foreignKey:BankID" json:"fixed_deposits,omitempty"`
 

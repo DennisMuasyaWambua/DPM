@@ -1,21 +1,36 @@
 package handlers
 
 import (
+	"fmt"
+	"strings"
+
 	"DiscretionaryPortfolioManagementBackend/initializers"
 	"DiscretionaryPortfolioManagementBackend/models"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
+
+// parseCustodyFeeBasis normalises a request's custody_fee_basis into
+// models.CustodyFeeBasisPrincipal/Profit, defaulting to PRINCIPAL for an
+// empty or unrecognised value — a half-typed basis must never silently
+// bill on profit instead of principal, or vice versa.
+func parseCustodyFeeBasis(raw string) string {
+	if strings.EqualFold(strings.TrimSpace(raw), models.CustodyFeeBasisProfit) {
+		return models.CustodyFeeBasisProfit
+	}
+	return models.CustodyFeeBasisPrincipal
+}
 
 // CreateBankHandler registers a new bank.
 // @Summary      Create bank
-// @Description  Creates a new bank record
+// @Description  Creates a new bank record, including its custody fee billing formula
 // @Tags         banks
 // @Accept       json
 // @Produce      json
 // @Security     ApiKeyAuth
-// @Param        body  body      object{bank_code=string,name=string,branch_name=string,swift_code=string,country_code=string,address=string,email=string,phone=string}  true  "Bank details"
+// @Param        body  body      object{bank_code=string,name=string,branch_name=string,swift_code=string,country_code=string,address=string,email=string,phone=string,custody_fee_basis=string,custody_fee_rate_pct=string,custody_fee_excise_duty_pct=string,custody_fee_vat_pct=string}  true  "Bank details. custody_fee_basis is PRINCIPAL (rate% / 12 of principal, every month held) or PROFIT (rate% of that month's own gross profit, e.g. BOA). custody_fee_rate_pct/excise_duty_pct/vat_pct default to 0 (no fee)."
 // @Success      201   {object}  map[string]any
 // @Failure      400   {object}  map[string]any
 // @Failure      500   {object}  map[string]any
@@ -30,6 +45,11 @@ func CreateBankHandler(c *gin.Context) {
 		Address     string `json:"address"`
 		Email       string `json:"email"`
 		Phone       string `json:"phone"`
+
+		CustodyFeeBasis         string `json:"custody_fee_basis"`
+		CustodyFeeRatePct       string `json:"custody_fee_rate_pct"`
+		CustodyFeeExciseDutyPct string `json:"custody_fee_excise_duty_pct"`
+		CustodyFeeVATPct        string `json:"custody_fee_vat_pct"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -46,6 +66,32 @@ func CreateBankHandler(c *gin.Context) {
 		return
 	}
 
+	parsePct := func(raw string, label string) (decimal.Decimal, error) {
+		if strings.TrimSpace(raw) == "" {
+			return decimal.Zero, nil
+		}
+		value, err := decimal.NewFromString(raw)
+		if err != nil || value.IsNegative() {
+			return decimal.Zero, fmt.Errorf("%s must be a non-negative number", label)
+		}
+		return value, nil
+	}
+	custodyRate, err := parsePct(body.CustodyFeeRatePct, "custody_fee_rate_pct")
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	custodyExcise, err := parsePct(body.CustodyFeeExciseDutyPct, "custody_fee_excise_duty_pct")
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	custodyVAT, err := parsePct(body.CustodyFeeVATPct, "custody_fee_vat_pct")
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
 	bank := models.Bank{
 		BankCode:   body.BankCode,
 		Name:       body.Name,
@@ -54,6 +100,11 @@ func CreateBankHandler(c *gin.Context) {
 		Address:    body.Address,
 		Email:      body.Email,
 		Phone:      body.Phone,
+
+		CustodyFeeBasis:         parseCustodyFeeBasis(body.CustodyFeeBasis),
+		CustodyFeeRatePct:       custodyRate,
+		CustodyFeeExciseDutyPct: custodyExcise,
+		CustodyFeeVATPct:        custodyVAT,
 	}
 
 	if body.CountryCode != "" {
@@ -111,6 +162,11 @@ func UpdateBankHandler(c *gin.Context) {
 		Email       string `json:"email"`
 		Phone       string `json:"phone"`
 		Status      string `json:"status"`
+
+		CustodyFeeBasis         string `json:"custody_fee_basis"`
+		CustodyFeeRatePct       string `json:"custody_fee_rate_pct"`
+		CustodyFeeExciseDutyPct string `json:"custody_fee_excise_duty_pct"`
+		CustodyFeeVATPct        string `json:"custody_fee_vat_pct"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(400, gin.H{"error": "Failed to read request body: " + err.Error()})
@@ -141,6 +197,37 @@ func UpdateBankHandler(c *gin.Context) {
 	}
 	if body.Status != "" {
 		updates["status"] = body.Status
+	}
+	if body.CustodyFeeBasis != "" {
+		updates["custody_fee_basis"] = parseCustodyFeeBasis(body.CustodyFeeBasis)
+	}
+	parsePct := func(raw string) (decimal.Decimal, bool, error) {
+		if strings.TrimSpace(raw) == "" {
+			return decimal.Zero, false, nil
+		}
+		value, err := decimal.NewFromString(raw)
+		if err != nil || value.IsNegative() {
+			return decimal.Zero, false, fmt.Errorf("custody fee percentages must be non-negative numbers")
+		}
+		return value, true, nil
+	}
+	if value, present, err := parsePct(body.CustodyFeeRatePct); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	} else if present {
+		updates["custody_fee_rate_pct"] = value
+	}
+	if value, present, err := parsePct(body.CustodyFeeExciseDutyPct); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	} else if present {
+		updates["custody_fee_excise_duty_pct"] = value
+	}
+	if value, present, err := parsePct(body.CustodyFeeVATPct); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	} else if present {
+		updates["custody_fee_vat_pct"] = value
 	}
 
 	if len(updates) == 0 {

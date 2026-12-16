@@ -38,9 +38,11 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.GET("/fixeddeposits/:id/accruals", handlers.GetFixedDepositAccrualsHandler)
 	incoming.GET("/accruals", handlers.GetAllAccrualsHandler)
 	incoming.POST("/accruals/run", handlers.RunAccrualsForAllHandler)
+	incoming.GET("/fixeddeposits/:id/schedule", handlers.GetFixedDepositAccrualScheduleHandler)
 	incoming.POST("/fixeddeposits/:id/payout", handlers.RunPayoutHandler)
 	incoming.POST("/payouts/run", handlers.RunPayoutsForAllHandler)
 	incoming.POST("/fixeddeposits/:id/profit/receive", handlers.ReceiveProfitHandler)
+	incoming.POST("/fixeddeposits/:id/profit/receive-monthly", handlers.ReceiveMonthlyProfitHandler)
 
 	incoming.GET("/openingbalances/template", handlers.DownloadOpeningBalanceTemplateHandler)
 	incoming.POST("/portfolios/:id/openingbalances/preview", handlers.PreviewOpeningBalancesHandler)
@@ -60,11 +62,11 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.GET("/profitandloss", handlers.GetProfitAndLossHandler)
 	incoming.GET("/cashflowstatement", handlers.GetCashFlowStatementHandler)
 
-	incoming.POST("/portfolios/:id/charges", handlers.CreatePortfolioChargeHandler)
-	incoming.GET("/portfolios/:id/charges", handlers.GetPortfolioChargesHandler)
-	incoming.GET("/charges/:id", handlers.GetPortfolioChargeHandler)
-	incoming.PUT("/charges/:id", handlers.UpdatePortfolioChargeHandler)
-	incoming.DELETE("/charges/:id", handlers.DeletePortfolioChargeHandler)
+	incoming.GET("/portfolios/:id/payables", handlers.GetPortfolioPayablesHandler)
+	incoming.GET("/payables", handlers.GetAllPortfolioPayablesHandler)
+	incoming.POST("/portfolios/:id/custody-fees/pay", handlers.PayCustodyFeesHandler)
+	incoming.POST("/portfolios/:id/sibk-share/claim", handlers.ClaimSIBKShareHandler)
+	incoming.POST("/portfolios/:id/client-share/payout", handlers.PayoutClientShareHandler)
 
 	incoming.POST("/admin/clear-accounting", handlers.ClearAccountingDataHandler)
 }

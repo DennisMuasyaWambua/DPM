@@ -271,7 +271,7 @@ func UploadOpeningBalancesHandler(c *gin.Context) {
 		successCount++
 		createdDeposits = append(createdDeposits, *fixedDeposit)
 
-		if _, err := accrueMonthly(*fixedDeposit, fixedDeposit.PlacementDate, time.Now()); err != nil {
+		if _, err := AccrueFixedDepositSchedule(*fixedDeposit, time.Now()); err != nil {
 			errorMessages = append(errorMessages, fmt.Sprintf("row %d: deposit %s created but accrual catch-up failed: %s", rowNum, fixedDeposit.DepositNumber, err.Error()))
 		}
 	}
@@ -522,6 +522,7 @@ func parseOpeningBalanceRow(row []string, portfolioID uuid.UUID, portfolio model
 	return &models.FixedDeposit{
 		PortfolioID:            portfolioID,
 		BankID:                 bank.ID,
+		Bank:                   bank,
 		DepositNumber:          depositNumber,
 		BankReference:          bankReference,
 		Currency:               currency,

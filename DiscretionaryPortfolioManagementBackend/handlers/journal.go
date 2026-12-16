@@ -21,6 +21,9 @@ const (
 	accountMgmtFeePayableSIBK   = "2320" // Cr: payable to SIBK for its profit share
 	accountCustodyCashKES       = "1130" // Dr/Cr: Absa Custody Account - KES
 	accountCustodyCashUSD       = "1140" // Dr/Cr: Absa Custody Account - USD
+	accountCustodyFeePayable    = "2330" // Cr: custody fee payable to bank
+	accountCustodyFeeExpense    = "5230" // Dr: custody fee expense
+	accountClientDistributions  = "3130" // Dr: profit distributions paid out to clients (drawings)
 )
 
 // custodyCashAccountCode picks the custody cash account matching a deposit's
@@ -136,4 +139,47 @@ func postJournalEntry(entryDate time.Time, description, sourceType string, sourc
 	}
 
 	return &entry, nil
+}
+
+// currencyBalance is one currency's net balance on a credit-normal account —
+// positive means still owed (a real outstanding liability), scoped to
+// whichever portfolio the caller asks about.
+type currencyBalance struct {
+	Currency string          `json:"currency"`
+	Balance  decimal.Decimal `json:"balance"`
+}
+
+// netCreditBalanceByCurrency nets every journal line ever posted against a
+// credit-normal account code (e.g. the SIBK fee payable), scoped to one
+// portfolio, grouped by currency: credit − debit, so crediting it (raising
+// the liability) grows the balance and debiting it (settling the liability)
+// shrinks it back down. This is how "what's still outstanding" is read back
+// for a liability this system never maintains a separate running total
+// for — the journal lines already posted against it are the only record
+// that needs to agree with itself.
+func netCreditBalanceByCurrency(portfolioID uuid.UUID, accountCode string) ([]currencyBalance, error) {
+	var account models.ChartOfAccount
+	initializers.DB.Where("account_code = ?", accountCode).First(&account)
+	if account.ID == uuid.Nil {
+		return nil, fmt.Errorf("chart of account '%s' not found", accountCode)
+	}
+
+	var rows []currencyBalance
+	err := initializers.DB.Table("journal_lines").
+		Select("journal_lines.currency AS currency, COALESCE(SUM(journal_lines.credit),0) - COALESCE(SUM(journal_lines.debit),0) AS balance").
+		Joins("JOIN journal_entries ON journal_entries.id = journal_lines.journal_entry_id").
+		Where("journal_lines.account_id = ? AND journal_entries.portfolio_id = ?", account.ID, portfolioID).
+		Group("journal_lines.currency").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+
+	positive := make([]currencyBalance, 0, len(rows))
+	for _, row := range rows {
+		if row.Balance.GreaterThan(decimal.Zero) {
+			positive = append(positive, row)
+		}
+	}
+	return positive, nil
 }
