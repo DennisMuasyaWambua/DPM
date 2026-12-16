@@ -16,6 +16,7 @@ import { BalanceSheetPage } from "./balance-sheet-page"
 import { ProfitAndLossPage } from "./profit-and-loss-page"
 import { CashFlowPage } from "./cash-flow-page"
 import { FundsSplitPage } from "./client-sibk-funds-page"
+import { PayablesPage } from "./payables-page"
 
 type Module = { id: string; label: string; group: string; icon: typeof Users; list?: string; singular?: string; creates?: string; detail?: string; template?: boolean; upload?: boolean }
 const modules: Module[] = [
@@ -336,7 +337,7 @@ export function DpmsApp() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active === "dashboard" ? "Overview" : active === "portfolio-detail" ? "Portfolio details" : current.label}</strong></div></div><div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search the current view" placeholder="Search records..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>/</kbd></label><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><div className="user-menu"><div className="user-avatar">{userName.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>{userName}</strong><span>{previewMode ? "Read-only preview" : "Investment operations"}</span></div><button onClick={previewMode ? exitPreview : logout} className="logout-button" title={previewMode ? "Exit preview" : "Sign out"} aria-label={previewMode ? "Exit preview" : "Sign out"}><LogOut size={17} /></button></div></div></header>
         <div className="page-content">
           {previewMode && <div className="notice-banner preview-mode-banner" role="status"><div className="notice-icon"><ShieldCheck size={18} /></div><div><strong>Read-only screen preview</strong><span>No API URL or sign-in is needed to navigate. Live records and actions require an authenticated backend connection.</span></div><button onClick={exitPreview}>Exit preview <ArrowRight size={15} /></button></div>}
-          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
+          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} search={search} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
             <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => setSearch("")}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
@@ -598,123 +599,6 @@ function OpeningBalanceLinesPreviewTable({ preview, rows }: { preview: Record<st
       })}
     </tbody></table></div> : <EmptyState title="No rows found" description="No data rows were found in the uploaded file." />}
   </div>
-}
-function PayablesPage({ apiUrl, token }: { apiUrl: string; token: string | null }) {
-  const queryClient = useQueryClient()
-  const [portfolioId, setPortfolioId] = useState("")
-  const [selectedFeeIds, setSelectedFeeIds] = useState<Set<string>>(new Set())
-  const [settlementDate, setSettlementDate] = useState(todayISODate())
-
-  const portfoliosQuery = useQuery({ queryKey: ["portfolios-for-payables", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getportfolios", {}, token)).data, enabled: !!token, retry: false })
-  const portfolioOptions = unwrapCollection(portfoliosQuery.data)
-
-  const payablesQuery = useQuery({
-    queryKey: ["portfolio-payables", apiUrl, token, portfolioId],
-    queryFn: async () => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/payables`, {}, token)).data,
-    enabled: !!token && !!portfolioId,
-    retry: false,
-  })
-  const payables = (payablesQuery.data as Record<string, unknown> | undefined)?.payables as Record<string, unknown> | undefined
-  const outstandingFees = ((payables?.custody_fees as Record<string, unknown>[] | null | undefined) || [])
-  const sibkOutstanding = ((payables?.sibk_share as Record<string, unknown>[] | null | undefined) || [])
-  const clientOutstanding = ((payables?.client_share as Record<string, unknown>[] | null | undefined) || [])
-
-  const allPayablesQuery = useQuery({
-    queryKey: ["all-payables", apiUrl, token],
-    queryFn: async () => (await apiRequest(apiUrl, "/api/payables", {}, token)).data,
-    enabled: !!token && !portfolioId,
-    retry: false,
-  })
-  const allPayablesRows = ((allPayablesQuery.data as Record<string, unknown> | undefined)?.portfolios as Record<string, unknown>[] | null | undefined) || []
-
-  function invalidatePayables() {
-    queryClient.invalidateQueries({ queryKey: ["portfolio-payables", apiUrl, token, portfolioId] })
-    queryClient.invalidateQueries({ queryKey: ["all-payables", apiUrl, token] })
-  }
-
-  const payCustodyFeesMutation = useMutation({
-    mutationFn: async () => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/custody-fees/pay`, { method: "POST", body: JSON.stringify({ fee_ids: Array.from(selectedFeeIds), payment_date: toDMY(settlementDate) }) }, token)).data,
-    onSuccess: () => { setSelectedFeeIds(new Set()); invalidatePayables() },
-  })
-  const claimSIBKMutation = useMutation({
-    mutationFn: async (currency: string) => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/sibk-share/claim`, { method: "POST", body: JSON.stringify({ currency, date: toDMY(settlementDate) }) }, token)).data,
-    onSuccess: invalidatePayables,
-  })
-  const payoutClientMutation = useMutation({
-    mutationFn: async (currency: string) => (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/client-share/payout`, { method: "POST", body: JSON.stringify({ currency, date: toDMY(settlementDate) }) }, token)).data,
-    onSuccess: invalidatePayables,
-  })
-
-  return <section><PageHeader title="Payables" description="Pay the custodian, claim SIBK's management-fee share, or pay out the client's undistributed profit." />
-    <div className="workflow-card" style={{ marginBottom: 14 }}>
-      <label className="field-label">Portfolio<select value={portfolioId} onChange={(event) => setPortfolioId(event.target.value)} disabled={!token || portfoliosQuery.isLoading}>
-        <option value="">All portfolios</option>
-        {portfolioOptions.map((item) => { const id = getId(item); const code = String(getField(item, "portfolio_code") || ""); const name = String(getField(item, "name") || ""); return <option key={id} value={id}>{code ? `${code} — ${name}` : name || id}</option> })}
-      </select></label>
-      <p className="modal-description" style={{ marginTop: 6 }}>Showing all portfolios by default. Select one to settle its outstanding payables.</p>
-    </div>
-    {!portfolioId && <section className="data-panel" style={{ marginBottom: 14 }}>
-      <div className="panel-toolbar"><div className="panel-title"><strong>Outstanding payables — all portfolios</strong><span>{allPayablesQuery.isLoading ? "Loading" : "Select a portfolio above to pay, claim, or distribute any of these"}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void allPayablesQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
-      {allPayablesQuery.isLoading ? <TableSkeleton /> : allPayablesQuery.error ? <ErrorState message={readError(allPayablesQuery.error)} onRetry={() => allPayablesQuery.refetch()} apiUrl={apiUrl} /> : allPayablesRows.length ? <div className="table-scroll"><table><thead><tr><th>Portfolio</th><th>Client</th><th>Custody fees</th><th>SIBK share</th><th>Client share</th></tr></thead><tbody>
-        {allPayablesRows.map((row) => {
-          const payablesRow = row.payables as Record<string, unknown> | undefined
-          const custody = ((payablesRow?.custody_fees as Record<string, unknown>[] | null | undefined) || [])
-          const sibk = ((payablesRow?.sibk_share as Record<string, unknown>[] | null | undefined) || [])
-          const clientShare = ((payablesRow?.client_share as Record<string, unknown>[] | null | undefined) || [])
-          const sumBy = (rows: Record<string, unknown>[], key: string) => { const byCurrency = new Map<string, number>(); rows.forEach((r) => { const c = String(r.currency || ""); byCurrency.set(c, (byCurrency.get(c) || 0) + (parseFloat(String(r[key] ?? 0)) || 0)) }); return Array.from(byCurrency.entries()).map(([c, v]) => `${c} ${formatAmount(v)}`).join(" · ") || "—" }
-          return <tr key={String(row.portfolio_id)} style={{ cursor: "pointer" }} onClick={() => setPortfolioId(String(row.portfolio_id))}>
-            <td>{displayValue(row.portfolio_code)} — {displayValue(row.portfolio_name)}</td>
-            <td>{displayValue(row.client_name)}</td>
-            <td>{sumBy(custody, "total_fee")}</td>
-            <td>{sumBy(sibk, "balance")}</td>
-            <td>{sumBy(clientShare, "balance")}</td>
-          </tr>
-        })}
-      </tbody></table></div> : <EmptyState title="Nothing outstanding" description="No portfolio currently has an unpaid custody fee, SIBK share, or client share." />}
-    </section>}
-    {portfolioId && <section className="data-panel" style={{ marginBottom: 14 }}>
-      <div className="panel-toolbar"><div className="panel-title"><strong>Outstanding payables</strong><span>{payablesQuery.isLoading ? "Loading" : "Pay the custodian, claim SIBK's share, or pay out the client's share"}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void payablesQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
-      {payablesQuery.isLoading ? <TableSkeleton /> : payablesQuery.error ? <ErrorState message={readError(payablesQuery.error)} onRetry={() => payablesQuery.refetch()} apiUrl={apiUrl} /> : <>
-        <label className="field-label" style={{ maxWidth: 220 }}>Settlement date<input type="date" value={settlementDate} onChange={(event) => setSettlementDate(event.target.value)} /></label>
-
-        <div className="panel-title" style={{ marginTop: 14 }}><strong>Custody fees owed to the bank</strong></div>
-        {outstandingFees.length ? <>
-          <div className="table-scroll"><table><thead><tr><th aria-label="Select" /><th>Deposit</th><th>Bank</th><th>Period</th><th>Currency</th><th>Fee</th></tr></thead><tbody>
-            {outstandingFees.map((fee) => {
-              const id = String(fee.id || "")
-              const checked = selectedFeeIds.has(id)
-              return <tr key={id}>
-                <td><input type="checkbox" checked={checked} onChange={() => setSelectedFeeIds((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })} /></td>
-                <td>{displayValue(fee.deposit_number)}</td>
-                <td>{displayValue(fee.bank_name)}</td>
-                <td>{formatDateDisplay(fee.period_start)} – {formatDateDisplay(fee.period_end)}</td>
-                <td>{displayValue(fee.currency)}</td>
-                <td>{formatAmount(fee.total_fee)}</td>
-              </tr>
-            })}
-          </tbody></table></div>
-          {payCustodyFeesMutation.error && <ErrorNotice message={readError(payCustodyFeesMutation.error)} />}
-          <button className="primary-button" style={{ marginTop: 10 }} disabled={selectedFeeIds.size === 0 || payCustodyFeesMutation.isPending} onClick={() => payCustodyFeesMutation.mutate()}>{payCustodyFeesMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{payCustodyFeesMutation.isPending ? "Processing" : `Pay ${selectedFeeIds.size} selected fee(s)`}</button>
-        </> : <EmptyState title="No outstanding custody fees" description="Every billed custody fee for this portfolio has already been paid." />}
-
-        <div className="panel-title" style={{ marginTop: 20 }}><strong>Claim SIBK's management-fee share</strong></div>
-        {sibkOutstanding.length ? <div className="metrics-grid">{sibkOutstanding.map((row) => <article className="metric-card" key={String(row.currency)}>
-          <div className="metric-top"><span>{displayValue(row.currency)} outstanding</span></div>
-          <strong>{formatAmount(row.balance)}</strong>
-          <button className="secondary-button compact" style={{ marginTop: 8 }} disabled={claimSIBKMutation.isPending} onClick={() => claimSIBKMutation.mutate(String(row.currency))}>{claimSIBKMutation.isPending ? <LoaderCircle className="spin" size={13} /> : <ArrowDownLeft size={13} />}Claim</button>
-        </article>)}</div> : <EmptyState title="Nothing to claim" description="SIBK has no outstanding management-fee share for this portfolio." />}
-        {claimSIBKMutation.error && <ErrorNotice message={readError(claimSIBKMutation.error)} />}
-
-        <div className="panel-title" style={{ marginTop: 20 }}><strong>Pay out the client's share</strong></div>
-        {clientOutstanding.length ? <div className="metrics-grid">{clientOutstanding.map((row) => <article className="metric-card" key={String(row.currency)}>
-          <div className="metric-top"><span>{displayValue(row.currency)} outstanding</span></div>
-          <strong>{formatAmount(row.balance)}</strong>
-          <button className="secondary-button compact" style={{ marginTop: 8 }} disabled={payoutClientMutation.isPending} onClick={() => payoutClientMutation.mutate(String(row.currency))}>{payoutClientMutation.isPending ? <LoaderCircle className="spin" size={13} /> : <ArrowDownLeft size={13} />}Pay out</button>
-        </article>)}</div> : <EmptyState title="Nothing to pay out" description="The client has no undistributed profit share for this portfolio." />}
-        {payoutClientMutation.error && <ErrorNotice message={readError(payoutClientMutation.error)} />}
-      </>}
-    </section>}
-  </section>
 }
 function ClientCreateForm({ pending, error, onCancel, onSubmit }: { pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
   const [form, setForm] = useState({ name: "", email: "", phone: "", address: "", client_type: "Individual" })
