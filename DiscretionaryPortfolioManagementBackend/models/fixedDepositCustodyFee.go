@@ -13,13 +13,21 @@ import (
 // rather than the profit owed by it. Billing (CALCULATED, raised as a
 // payable) and paying (PAID, cash actually sent to the bank) are two
 // separate steps — see AccrueFixedDepositSchedule for billing and
-// handlers/custodyFees.go for paying.
+// handlers/payables.go for paying.
+//
+// FixedDepositID+PeriodEnd carry a composite unique index
+// (idx_custody_fee_deposit_period): a placement is billed at most one
+// custody fee per calendar month, by construction, and this is the
+// database's own backstop against ever double-billing the same month —
+// the application-level check (does a row already exist for this period?)
+// is a TOCTOU race under concurrent requests; this constraint is what
+// actually can't be beaten.
 type FixedDepositCustodyFee struct {
 	ID             uuid.UUID `gorm:"type:uuid;primaryKey;default:gen_random_uuid()" json:"id"`
-	FixedDepositID uuid.UUID `gorm:"type:uuid;not null;index" json:"fixed_deposit_id"`
+	FixedDepositID uuid.UUID `gorm:"type:uuid;not null;index;uniqueIndex:idx_custody_fee_deposit_period" json:"fixed_deposit_id"`
 
 	PeriodStart time.Time `gorm:"type:date;not null" json:"period_start"`
-	PeriodEnd   time.Time `gorm:"type:date;not null;index" json:"period_end"`
+	PeriodEnd   time.Time `gorm:"type:date;not null;index;uniqueIndex:idx_custody_fee_deposit_period" json:"period_end"`
 
 	// Basis/rates this fee was actually struck under — captured at billing
 	// time so a later change to the bank's own formula never silently

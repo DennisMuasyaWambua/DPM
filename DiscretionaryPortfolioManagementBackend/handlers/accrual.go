@@ -162,7 +162,7 @@ func GetFixedDepositAccrualsHandler(c *gin.Context) {
 	var accruals []models.FixedDepositAccrual
 	initializers.DB.Scopes(dateScope).Where("fixed_deposit_id = ?", fixedDepositID).Order("period_end desc").Find(&accruals)
 
-	c.JSON(200, gin.H{"accruals": accruals})
+	c.JSON(200, gin.H{"accruals": attachCustodyFees(accruals)})
 }
 
 // GetAllAccrualsHandler lists every accrual recorded across all fixed deposits.
@@ -187,7 +187,55 @@ func GetAllAccrualsHandler(c *gin.Context) {
 	initializers.DB.Scopes(dateScope).Preload("FixedDeposit.Portfolio").Preload("FixedDeposit.Bank").
 		Order("period_end desc").Find(&accruals)
 
-	c.JSON(200, gin.H{"accruals": accruals})
+	c.JSON(200, gin.H{"accruals": attachCustodyFees(accruals)})
+}
+
+// accrualWithCustodyFee is one FixedDepositAccrual row plus whatever custody
+// fee was billed for the same fixed deposit and the same period end — so the
+// accrual register can show "this is what was earned, and this is what the
+// custodian charged for the same month" side by side, rather than needing a
+// separate trip to the schedule view or the Payables page to see the fee.
+type accrualWithCustodyFee struct {
+	models.FixedDepositAccrual
+	CustodyFee       *decimal.Decimal `json:"custody_fee,omitempty"`
+	CustodyFeeStatus string            `json:"custody_fee_status,omitempty"`
+}
+
+// attachCustodyFees matches each accrual row to its custody fee, if any, by
+// fixed deposit and period end — the two are billed on the same monthly
+// schedule (see billCustodyFees), so a matching period end means "the same
+// month."
+func attachCustodyFees(accruals []models.FixedDepositAccrual) []accrualWithCustodyFee {
+	depositIDs := make([]uuid.UUID, 0, len(accruals))
+	seen := map[uuid.UUID]bool{}
+	for _, accrual := range accruals {
+		if !seen[accrual.FixedDepositID] {
+			seen[accrual.FixedDepositID] = true
+			depositIDs = append(depositIDs, accrual.FixedDepositID)
+		}
+	}
+
+	var fees []models.FixedDepositCustodyFee
+	if len(depositIDs) > 0 {
+		initializers.DB.Where("fixed_deposit_id IN ?", depositIDs).Find(&fees)
+	}
+	feeByKey := make(map[string]models.FixedDepositCustodyFee, len(fees))
+	for _, fee := range fees {
+		feeByKey[fee.FixedDepositID.String()+"|"+fee.PeriodEnd.Format("2006-01-02")] = fee
+	}
+
+	result := make([]accrualWithCustodyFee, 0, len(accruals))
+	for _, accrual := range accruals {
+		row := accrualWithCustodyFee{FixedDepositAccrual: accrual}
+		key := accrual.FixedDepositID.String() + "|" + accrual.PeriodEnd.Format("2006-01-02")
+		if fee, ok := feeByKey[key]; ok {
+			amount := fee.TotalFee
+			row.CustodyFee = &amount
+			row.CustodyFeeStatus = fee.Status
+		}
+		result = append(result, row)
+	}
+	return result
 }
 
 // RunAccrualsForAllHandler runs one day's accrual across every fixed deposit
@@ -247,11 +295,27 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 	})
 }
 
+// ProfitPayoutBreakdown is the three-way split a profit receipt always
+// implies — the client's own share, SIBK's management-fee share, and
+// whatever custody fee the bank has billed for the exact same months —
+// reported together so a receipt makes plain what each party's figure
+// actually is, whether the receipt covers a single month or a deposit's
+// whole unpaid history. CustodyFee is informational: it reflects what's
+// been billed for these months regardless of whether it's been paid to the
+// bank yet (see handlers/payables.go for actually settling it) — receiving
+// profit never itself pays the custodian.
+type ProfitPayoutBreakdown struct {
+	GrossAmount decimal.Decimal `json:"gross_amount"`
+	ClientShare decimal.Decimal `json:"client_share"`
+	SIBKShare   decimal.Decimal `json:"sibk_share"`
+	CustodyFee  decimal.Decimal `json:"custody_fee"`
+}
+
 // payoutAccruals sums every not-yet-paid ("CALCULATED") accrual for a fixed
 // deposit into a single profit transaction dated receivedDate, marks those
 // accruals "POSTED", and posts a journal entry recording the cash receipt
 // split between the client's and SIBK's profit share.
-func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.FixedDepositTransaction, error) {
+func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.FixedDepositTransaction, *ProfitPayoutBreakdown, error) {
 	var unpaidAccruals []models.FixedDepositAccrual
 	initializers.DB.Where("fixed_deposit_id = ? AND status = ?", fd.ID, "CALCULATED").Find(&unpaidAccruals)
 	return payoutSpecificAccruals(fd, unpaidAccruals, receivedDate)
@@ -260,19 +324,23 @@ func payoutAccruals(fd models.FixedDeposit, receivedDate time.Time) (*models.Fix
 // payoutSpecificAccruals sums a specific set of unpaid accruals for a fixed
 // deposit into a single profit transaction dated receivedDate, marks those
 // accruals "POSTED", and posts a journal entry. Used by both the full-payout
-// and per-month-payout flows.
-func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepositAccrual, receivedDate time.Time) (*models.FixedDepositTransaction, error) {
+// and per-month-payout flows. The returned breakdown always covers exactly
+// the months being received here — the whole deposit's unpaid history, or
+// just the months the caller selected — never more.
+func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepositAccrual, receivedDate time.Time) (*models.FixedDepositTransaction, *ProfitPayoutBreakdown, error) {
 	unpaidAccruals := accruals
 
 	if len(unpaidAccruals) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	payoutAmount := decimal.Zero
 	accrualIDs := make([]uuid.UUID, 0, len(unpaidAccruals))
+	periodEnds := make([]time.Time, 0, len(unpaidAccruals))
 	for _, accrual := range unpaidAccruals {
 		payoutAmount = payoutAmount.Add(accrual.AccruedProfit)
 		accrualIDs = append(accrualIDs, accrual.ID)
+		periodEnds = append(periodEnds, accrual.PeriodEnd)
 	}
 
 	transaction := models.FixedDepositTransaction{
@@ -288,20 +356,27 @@ func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepos
 	}
 
 	if err := initializers.DB.Create(&transaction).Error; err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := initializers.DB.Model(&models.FixedDepositAccrual{}).
 		Where("id IN ?", accrualIDs).
 		Updates(map[string]any{"status": "POSTED", "payout_transaction_id": transaction.ID}).Error; err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	sibkShare := payoutAmount.Mul(fd.SIBKSharePercentage).Div(decimal.NewFromInt(100))
+	clientShare := payoutAmount.Sub(sibkShare)
+
+	var custodyFeeTotal struct{ Total decimal.Decimal }
+	initializers.DB.Model(&models.FixedDepositCustodyFee{}).
+		Select("COALESCE(SUM(total_fee),0) as total").
+		Where("fixed_deposit_id = ? AND period_end IN ?", fd.ID, periodEnds).
+		Scan(&custodyFeeTotal)
 
 	lines := []journalLineInput{
 		{AccountCode: custodyCashAccountCode(fd.Currency), Description: "Profit received into custody", Debit: payoutAmount, Credit: decimal.Zero},
-		{AccountCode: accountAccruedIncome, Description: "Clear accrued profit receivable", Debit: decimal.Zero, Credit: payoutAmount},
+		{AccountCode: accountAccruedIncome, Description: "Clear accrued profit receivable", Credit: payoutAmount, Debit: decimal.Zero},
 	}
 	if sibkShare.GreaterThan(decimal.Zero) {
 		lines = append(lines,
@@ -320,13 +395,20 @@ func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepos
 		lines,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("payout recorded but failed to post journal entry: %w", err)
+		return nil, nil, fmt.Errorf("payout recorded but failed to post journal entry: %w", err)
 	}
 
 	transaction.JournalEntryID = &entry.ID
 	initializers.DB.Model(&transaction).Update("journal_entry_id", entry.ID)
 
-	return &transaction, nil
+	breakdown := &ProfitPayoutBreakdown{
+		GrossAmount: payoutAmount,
+		ClientShare: clientShare,
+		SIBKShare:   sibkShare,
+		CustodyFee:  custodyFeeTotal.Total,
+	}
+
+	return &transaction, breakdown, nil
 }
 
 // RunPayoutHandler pays out all accrued-but-unpaid profit for a single fixed
@@ -359,7 +441,7 @@ func RunPayoutHandler(c *gin.Context) {
 		return
 	}
 
-	transaction, err := payoutAccruals(fixedDeposit, time.Now())
+	transaction, breakdown, err := payoutAccruals(fixedDeposit, time.Now())
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to run payout: " + err.Error()})
 		return
@@ -372,6 +454,7 @@ func RunPayoutHandler(c *gin.Context) {
 	c.JSON(201, gin.H{
 		"message":     "Payout processed successfully",
 		"transaction": transaction,
+		"breakdown":   breakdown,
 	})
 }
 
@@ -454,7 +537,7 @@ func ReceiveMonthlyProfitHandler(c *gin.Context) {
 		return
 	}
 
-	transaction, err := payoutSpecificAccruals(fixedDeposit, selectedAccruals, receivedDate)
+	transaction, breakdown, err := payoutSpecificAccruals(fixedDeposit, selectedAccruals, receivedDate)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to record profit receipt: " + err.Error()})
 		return
@@ -467,6 +550,7 @@ func ReceiveMonthlyProfitHandler(c *gin.Context) {
 	c.JSON(201, gin.H{
 		"message":     fmt.Sprintf("Profit receipt recorded for %d month(s)", len(selectedAccruals)),
 		"transaction": transaction,
+		"breakdown":   breakdown,
 	})
 }
 
@@ -518,7 +602,7 @@ func ReceiveProfitHandler(c *gin.Context) {
 		return
 	}
 
-	transaction, err := payoutAccruals(fixedDeposit, receivedDate)
+	transaction, breakdown, err := payoutAccruals(fixedDeposit, receivedDate)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Failed to record profit receipt: " + err.Error()})
 		return
@@ -531,6 +615,7 @@ func ReceiveProfitHandler(c *gin.Context) {
 	c.JSON(201, gin.H{
 		"message":     "Profit receipt recorded successfully",
 		"transaction": transaction,
+		"breakdown":   breakdown,
 	})
 }
 
@@ -554,7 +639,7 @@ func RunPayoutsForAllHandler(c *gin.Context) {
 	var failures []string
 
 	for _, fd := range fixedDeposits {
-		transaction, err := payoutAccruals(fd, time.Now())
+		transaction, _, err := payoutAccruals(fd, time.Now())
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %s", fd.DepositNumber, err.Error()))
 			continue

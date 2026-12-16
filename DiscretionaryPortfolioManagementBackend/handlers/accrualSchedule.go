@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 // A fixed deposit's accrual schedule is a pure projection of its own terms —
@@ -195,6 +197,14 @@ func AccrueFixedDepositSchedule(fd models.FixedDeposit, asOf time.Time) ([]*mode
 		newCumulative := alreadyRecorded.Add(amount)
 		accrual, err := postAccrualMonth(fd, month, amount, newCumulative)
 		if err != nil {
+			if isDuplicateKeyError(err) {
+				// Another request billed this exact month between our
+				// existence check and this insert — the database's own
+				// unique constraint caught the race, so there's nothing
+				// left to do for this month.
+				alreadyRecorded = newCumulative
+				continue
+			}
 			return created, err
 		}
 		created = append(created, accrual)
@@ -228,11 +238,27 @@ func billCustodyFees(fd models.FixedDeposit, schedule []AccrualScheduleMonth) ([
 
 		fee, err := postCustodyFeeMonth(fd, month)
 		if err != nil {
+			if isDuplicateKeyError(err) {
+				// Another request billed this exact month between our
+				// existence check and this insert — the database's own
+				// unique constraint caught the race, so there's nothing
+				// left to do for this month.
+				continue
+			}
 			return created, err
 		}
 		created = append(created, fee)
 	}
 	return created, nil
+}
+
+// isDuplicateKeyError reports whether err is a unique-constraint violation
+// — "someone already billed/accrued this exact period" — as opposed to a
+// real failure. Requires TranslateError: true on the gorm.Open config (see
+// initializers.ConnectToDatabase) so the driver's raw error is normalised
+// to gorm.ErrDuplicatedKey.
+func isDuplicateKeyError(err error) bool {
+	return errors.Is(err, gorm.ErrDuplicatedKey)
 }
 
 // postCustodyFeeMonth writes one schedule month's custody fee as a posted

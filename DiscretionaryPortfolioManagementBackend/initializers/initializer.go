@@ -22,6 +22,12 @@ func ConnectToDatabase() {
 	dsn := os.Getenv("DATABASE_URL")
 	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
 		DisableForeignKeyConstraintWhenMigrating: true,
+		// Lets a unique-constraint violation (e.g. a race between two
+		// concurrent accrual/custody-fee billing runs) surface as the
+		// portable gorm.ErrDuplicatedKey instead of a raw driver error, so
+		// callers can treat "someone already billed this period" as a
+		// no-op rather than a hard failure.
+		TranslateError: true,
 	})
 	if err != nil {
 		log.Fatal("Failed to connect to database! " + err.Error())

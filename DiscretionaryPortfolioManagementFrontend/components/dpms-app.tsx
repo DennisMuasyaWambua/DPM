@@ -38,7 +38,7 @@ const moduleMeta: Record<string, { description: string; columns: string[]; paylo
   clients: { description: "Manage client relationships and contact records.", columns: ["name", "email", "phone", "address", "client_type", "status", "client_id"], payload: { name: "", email: "", phone: "", address: "", client_type: "Corporate" } },
   portfolios: { description: "Review segregated client mandates and investment settings.", columns: ["portfolio_code", "name", "client.name", "custodian_bank.name", "base_currency", "client_share_percentage", "sibk_share_percentage", "status"], payload: { client_id: "", custodian_bank_id: "", portfolio_code: "", name: "", base_currency: "KES", inception_date: "", valuation_frequency: "DAILY", accounting_basis: "IFRS", client_share_percentage: "90", sibk_share_percentage: "10" } },
   "fixed-deposits": { description: "Monitor principal, terms and maturity instructions across deposits.", columns: ["deposit_number", "bank.name", "portfolio.portfolio_code", "currency", "principal_amount", "profit_rate", "profit_basis", "client_share_percentage", "sibk_share_percentage", "placement_date", "maturity_date", "status"], payload: { portfolio_id: "", bank_id: "", deposit_number: "", bank_reference: "", currency: "KES", principal_amount: "", profit_rate: "", profit_basis: "ACT_365", profit_method: "SIMPLE", placement_date: "", maturity_date: "", auto_renewal: false, maturity_instruction: "PAY_TO_CASH", client_share_percentage: "90", sibk_share_percentage: "10" } },
-  accruals: { description: "Accrued investment profit is distinct from profit received.", columns: ["fixed_deposit.deposit_number", "fixed_deposit.principal_amount", "fixed_deposit.placement_date", "fixed_deposit.profit_basis", "fixed_deposit.portfolio.portfolio_code", "period_start", "period_end", "accrued_profit", "cumulative_profit", "fixed_deposit.currency", "status", "received"] },
+  accruals: { description: "Accrued investment profit is distinct from profit received.", columns: ["fixed_deposit.deposit_number", "fixed_deposit.principal_amount", "fixed_deposit.placement_date", "fixed_deposit.profit_basis", "fixed_deposit.portfolio.portfolio_code", "period_start", "period_end", "accrued_profit", "cumulative_profit", "custody_fee", "fixed_deposit.currency", "status", "received"] },
   "chart-of-accounts": { description: "Accounting classification used by portfolio operations.", columns: ["account_code", "account_name", "description", "account_type", "level", "statement", "normal_balance", "currency"], payload: { account_code: "", account_name: "", description: "", account_type: "ASSET", level: "Account", statement: "BS", normal_balance: "Dr", currency: "KES" } },
   journals: { description: "Read-only accounting journal history from the backend.", columns: ["entry_number", "entry_date", "description", "source_type", "status", "total_debit", "total_credit"] },
   "journal-lines": { description: "Transaction-level debit and credit detail.", columns: ["account.account_code", "account.account_name", "debit", "credit", "currency", "description", "created_at"] },
@@ -442,7 +442,7 @@ function OperationsPage({ active, apiUrl, token, onOperation, output }: { active
   const isPayouts = active === "payouts"
   return <section><PageHeader title={isReceipt ? "Profit receipts" : isPayouts ? "Payouts" : "Accruals"} description={isReceipt ? "Record profit received from a fixed deposit. This is separate from accrual and payout operations." : isPayouts ? "Process payouts for a selected deposit or run the supported bulk operation." : "Review accrued profit and run individual or bulk accrual operations."} />{output !== null && <OutputNotice data={output} />}<div className="operations-grid"><section className="workflow-card"><div className="panel-title"><strong>{isReceipt ? "Receive profit" : isPayouts ? "Run payout" : "Run accrual"}</strong><span>Submit an operation to the connected backend</span></div><label className="field-label">Fixed deposit<select value={depositId} disabled={!token} onChange={(event) => setDepositId(event.target.value)}><option value="">Select fixed deposit</option>{deposits.map((item, index) => <option key={getId(item) || index} value={getId(item)}>{displayValue((item as Record<string, unknown>).deposit_number || (item as Record<string, unknown>).name || getId(item) || `Record ${index + 1}`)}</option>)}</select></label><label className="field-label">{isReceipt ? "Received date" : "Operation date"}<input type="date" value={date} disabled={!token} onChange={(event) => setDate(event.target.value)} /></label>{depositsQuery.error && <ErrorNotice message={readError(depositsQuery.error)} />}<div className="operation-confirm"><ShieldCheck size={16} /><span>The operation is confirmed before it is sent. Results are displayed from the actual API response.</span></div><button className="primary-button" disabled={!token || !depositId || (!isPayouts && !date)} onClick={() => { const operation = isReceipt ? { path: `/api/fixeddeposits/${encodeURIComponent(depositId)}/profit/receive`, method: "POST", body: { received_date: date.split("-").reverse().join("-") }, label: "Receive profit" } : isPayouts ? { path: `/api/fixeddeposits/${encodeURIComponent(depositId)}/payout`, method: "POST", label: "Run payout" } : { path: `/api/fixeddeposits/${encodeURIComponent(depositId)}/accrue`, method: "POST", body: { accrual_date: date.split("-").reverse().join("-") }, label: "Run accrual" }; onOperation(operation) }}>{isReceipt ? <ArrowDownLeft size={16} /> : <Check size={16} />}{isReceipt ? "Review receipt" : isPayouts ? "Review payout" : "Review accrual"}</button>{options.filter((operation) => operation.bulk).map((operation) => <button className="secondary-button" key={operation.label} disabled={!token} onClick={() => onOperation(operation)}>{operation.label}</button>)}</section><section className="workflow-card"><div className="panel-title"><strong>Operation controls</strong><span>Only documented routes are enabled</span></div><div className="control-list"><div><span className="control-icon"><Clock3 size={17} /></span><div><b>Accrual history</b><small>List all accrual records returned by the API</small></div><ArrowRight size={15} /></div><div><span className="control-icon"><CircleDollarSign size={17} /></span><div><b>Profit received</b><small>Not calculated from accruals or payouts</small></div><ArrowRight size={15} /></div><div><span className="control-icon"><ShieldCheck size={17} /></span><div><b>Confirmation required</b><small>Bulk operations always require review</small></div><ArrowRight size={15} /></div></div><p className="disclaimer">No outstanding balance is shown unless it can be derived reliably from the backend response.</p></section></div></section>
 }
-const DEPOSIT_ACCRUAL_COLUMNS = ["accrual_date", "period_start", "period_end", "day_count", "accrued_profit", "cumulative_profit", "status", "received"]
+const DEPOSIT_ACCRUAL_COLUMNS = ["accrual_date", "period_start", "period_end", "day_count", "accrued_profit", "custody_fee", "cumulative_profit", "status", "received"]
 function withReceivedFlag(rows: unknown[]) {
   return rows.map((item) => {
     const row = (item && typeof item === "object" ? item : {}) as Record<string, unknown>
@@ -460,9 +460,11 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
   const [scheduleDepositLabel, setScheduleDepositLabel] = useState("")
   const [selectedMonthIds, setSelectedMonthIds] = useState<Set<string>>(new Set())
   const [receiveMonthDate, setReceiveMonthDate] = useState(todayISODate())
-  const [startDate, setStartDate] = useState(firstOfMonthISODate())
-  const [endDate, setEndDate] = useState(todayISODate())
-  const periodParams = `start_date=${encodeURIComponent(toDMY(startDate))}&end_date=${encodeURIComponent(toDMY(endDate))}`
+  const [receiveBreakdown, setReceiveBreakdown] = useState<Record<string, unknown> | null>(null)
+  const [receiveMonthlyBreakdown, setReceiveMonthlyBreakdown] = useState<Record<string, unknown> | null>(null)
+  const [startDate, setStartDate] = useState("")
+  const [endDate, setEndDate] = useState("")
+  const periodParams = [startDate ? `start_date=${encodeURIComponent(toDMY(startDate))}` : "", endDate ? `end_date=${encodeURIComponent(toDMY(endDate))}` : ""].filter(Boolean).join("&")
   const depositsQuery = useQuery({ queryKey: ["fixed-deposits-for-accruals", apiUrl, token], queryFn: async () => (await apiRequest(apiUrl, "/api/getfixeddeposits", {}, token)).data, enabled: !!token, retry: false })
   const deposits = unwrapCollection(depositsQuery.data)
   const accrualsQuery = useQuery({
@@ -494,8 +496,8 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
 
   const receiveMutation = useMutation({
     mutationFn: async () => (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(receivingDepositId || "")}/profit/receive`, { method: "POST", body: JSON.stringify({ received_date: toDMY(receiveDate) }) }, token)).data,
-    onSuccess: () => {
-      setReceivingDepositId(null)
+    onSuccess: (data) => {
+      setReceiveBreakdown((data as Record<string, unknown>)?.breakdown as Record<string, unknown> || null)
       queryClient.invalidateQueries({ queryKey: ["accruals-page"] })
     },
   })
@@ -505,8 +507,9 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
       const accrualIds = Array.from(selectedMonthIds)
       return (await apiRequest(apiUrl, `/api/fixeddeposits/${encodeURIComponent(scheduleDepositId || "")}/profit/receive-monthly`, { method: "POST", body: JSON.stringify({ accrual_ids: accrualIds, received_date: toDMY(receiveMonthDate) }) }, token)).data
     },
-    onSuccess: () => {
+    onSuccess: (data) => {
       setSelectedMonthIds(new Set())
+      setReceiveMonthlyBreakdown((data as Record<string, unknown>)?.breakdown as Record<string, unknown> || null)
       queryClient.invalidateQueries({ queryKey: ["accrual-schedule", apiUrl, token, scheduleDepositId] })
       queryClient.invalidateQueries({ queryKey: ["accruals-page"] })
     },
@@ -516,7 +519,7 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
     const status = String(getField(item, "status") || "").toUpperCase()
     const rowDepositId = scope === "deposit" ? depositId : String(getField(item, "fixed_deposit_id") || "")
     if (status === "POSTED" || !rowDepositId) return null
-    return <button className="secondary-button compact" onClick={() => { setReceivingDepositId(rowDepositId); setReceiveDate(todayISODate()) }}><ArrowDownLeft size={13} />Receive</button>
+    return <button className="secondary-button compact" onClick={() => { setReceivingDepositId(rowDepositId); setReceiveDate(todayISODate()); setReceiveBreakdown(null) }}><ArrowDownLeft size={13} />Receive</button>
   }
   function handleSelectAccrual(id: string) {
     const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined
@@ -528,6 +531,7 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
       : (getField(record, "fixed_deposit") as Record<string, unknown> | undefined)
     setScheduleDepositLabel(String(depositRecord?.deposit_number || rowDepositId))
     setScheduleDepositId(rowDepositId)
+    setReceiveMonthlyBreakdown(null)
   }
   function handleSelectScheduleRow(id: string) {
     const record = scheduleRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined
@@ -535,7 +539,7 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
     if (journalEntryId) onOpenPosting(journalEntryId)
   }
 
-  return <section><PageHeader title="Accruals" description="Review accrued investment profit, either across all deposits or for a single one. Accrued profit is distinct from profit received. Accruals are calculated and posted on a monthly basis, so the period filter defaults to the current month." actions={<>{operationFor.accruals.map((operation) => <button key={operation.label} className="secondary-button" disabled={!token} onClick={() => onOperation(operation)}>{operation.label}</button>)}</>} />
+  return <section><PageHeader title="Accruals" description="Review accrued investment profit, either across all deposits or for a single one. Accrued profit is distinct from profit received. Accruals are calculated and posted on a monthly basis." actions={<>{operationFor.accruals.map((operation) => <button key={operation.label} className="secondary-button" disabled={!token} onClick={() => onOperation(operation)}>{operation.label}</button>)}</>} />
     {output !== null && <OutputNotice data={output} />}
     <div className="workflow-card" style={{ marginBottom: 14 }}>
       <div className="panel-title"><strong>Scope</strong><span>Choose which accrual history to view</span></div>
@@ -546,29 +550,49 @@ function AccrualsPage({ apiUrl, token, search, onOperation, output, onOpenPostin
       {scope === "deposit" && <label className="field-label" style={{ marginTop: 12 }}>Fixed deposit<select value={depositId} disabled={!token} onChange={(event) => setDepositId(event.target.value)}><option value="">Select fixed deposit</option>{deposits.map((item, index) => <option key={getId(item) || index} value={getId(item)}>{displayValue((item as Record<string, unknown>).deposit_number || getId(item) || `Record ${index + 1}`)}</option>)}</select></label>}
     </div>
     <div className="workflow-card" style={{ marginBottom: 14 }}>
-      <div className="panel-title"><strong>Period</strong><span>Accruals are posted monthly, so this defaults to the current month</span></div>
+      <div className="panel-title"><strong>Period</strong><span>Showing all accrual history by default — narrow it down with a start and/or end date</span></div>
       <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, maxWidth: "none" }}>
         <label className="field-label" style={{ minWidth: 160 }}>Start date<input type="date" value={startDate} disabled={!token} onChange={(event) => setStartDate(event.target.value)} /></label>
         <label className="field-label" style={{ minWidth: 160 }}>End date<input type="date" value={endDate} disabled={!token} onChange={(event) => setEndDate(event.target.value)} /></label>
       </div>
     </div>
     <section className="data-panel">
-      <div className="panel-toolbar"><div className="panel-title"><strong>Accrual register</strong><span>{accrualsQuery.isLoading ? "Loading records" : `${filteredRows.length} of ${rows.length} records`} · {startDate} to {endDate}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void accrualsQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
+      <div className="panel-toolbar"><div className="panel-title"><strong>Accrual register</strong><span>{accrualsQuery.isLoading ? "Loading records" : `${filteredRows.length} of ${rows.length} records`}{(startDate || endDate) ? ` · ${startDate || "the beginning"} to ${endDate || "now"}` : " · all history"}</span></div><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void accrualsQuery.refetch() }}><RefreshCw size={15} />Refresh</button></div>
       {scope === "deposit" && !depositId ? <EmptyState title="Select a fixed deposit" description="Choose a fixed deposit above to view its accrual history." /> : accrualsQuery.isLoading ? <TableSkeleton /> : accrualsQuery.error ? <ErrorState message={readError(accrualsQuery.error)} onRetry={() => accrualsQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={columns} onSelect={handleSelectAccrual} renderActions={renderReceiveAction} /> : <EmptyState title="No accruals returned" description={rows.length ? "No accruals match your search or period." : "The API returned no accrual records matching this view."} />}
     </section>
-    {receivingDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !receiveMutation.isPending) setReceivingDepositId(null) }}>
+    {receivingDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !receiveMutation.isPending) { setReceivingDepositId(null); setReceiveBreakdown(null) } }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="receive-modal-title">
-        <div className="modal-header"><div><span className="eyebrow">Investment workflow</span><h2 id="receive-modal-title">Receive profit</h2></div><button className="icon-button" onClick={() => setReceivingDepositId(null)} aria-label="Close dialog"><X size={18} /></button></div>
-        <p className="modal-description">Record that accrued profit for this deposit was received, and on what date.</p>
-        <label className="field-label">Received date<input type="date" value={receiveDate} onChange={(event) => setReceiveDate(event.target.value)} /></label>
-        {receiveMutation.error && <ErrorNotice message={readError(receiveMutation.error)} />}
-        <div className="modal-footer"><button className="secondary-button" onClick={() => setReceivingDepositId(null)} disabled={receiveMutation.isPending}>Cancel</button><button className="primary-button" disabled={receiveMutation.isPending} onClick={() => receiveMutation.mutate()}>{receiveMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{receiveMutation.isPending ? "Processing" : "Confirm receipt"}</button></div>
+        <div className="modal-header"><div><span className="eyebrow">Investment workflow</span><h2 id="receive-modal-title">Receive profit</h2></div><button className="icon-button" onClick={() => { setReceivingDepositId(null); setReceiveBreakdown(null) }} aria-label="Close dialog"><X size={18} /></button></div>
+        {receiveBreakdown ? <>
+          <p className="modal-description">Profit receipt recorded. Here's how it splits for the whole deposit's unpaid history received just now:</p>
+          <div className="metrics-grid">
+            <article className="metric-card"><div className="metric-top"><span>Gross received</span></div><strong>{formatAmount(receiveBreakdown.gross_amount)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>Client share</span></div><strong>{formatAmount(receiveBreakdown.client_share)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>SIBK share</span></div><strong>{formatAmount(receiveBreakdown.sibk_share)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>Custody fee (billed, same months)</span></div><strong>{formatAmount(receiveBreakdown.custody_fee)}</strong></article>
+          </div>
+          <div className="modal-footer"><button className="primary-button" onClick={() => { setReceivingDepositId(null); setReceiveBreakdown(null) }}><Check size={16} />Done</button></div>
+        </> : <>
+          <p className="modal-description">Record that accrued profit for this deposit was received, and on what date.</p>
+          <label className="field-label">Received date<input type="date" value={receiveDate} onChange={(event) => setReceiveDate(event.target.value)} /></label>
+          {receiveMutation.error && <ErrorNotice message={readError(receiveMutation.error)} />}
+          <div className="modal-footer"><button className="secondary-button" onClick={() => setReceivingDepositId(null)} disabled={receiveMutation.isPending}>Cancel</button><button className="primary-button" disabled={receiveMutation.isPending} onClick={() => receiveMutation.mutate()}>{receiveMutation.isPending ? <LoaderCircle className="spin" size={16} /> : <ArrowDownLeft size={16} />}{receiveMutation.isPending ? "Processing" : "Confirm receipt"}</button></div>
+        </>}
       </section>
     </div>}
     {scheduleDepositId && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setScheduleDepositId(null) }}>
       <section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
         <div className="modal-header"><div><span className="eyebrow">Accrual schedule</span><h2 id="schedule-modal-title">Monthly accrual schedule — {scheduleDepositLabel}</h2></div><button className="icon-button" onClick={() => setScheduleDepositId(null)} aria-label="Close dialog"><X size={18} /></button></div>
         <p className="modal-description">Select months to receive profit for, or click a posted row to see the posting behind it.</p>
+        {receiveMonthlyBreakdown && <div className="output-notice" style={{ marginBottom: 12 }}>
+          <div><CheckCircle2 size={18} /><strong>Profit receipt recorded for the selected month(s)</strong></div>
+          <div className="metrics-grid" style={{ marginTop: 8 }}>
+            <article className="metric-card"><div className="metric-top"><span>Gross received</span></div><strong>{formatAmount(receiveMonthlyBreakdown.gross_amount)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>Client share</span></div><strong>{formatAmount(receiveMonthlyBreakdown.client_share)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>SIBK share</span></div><strong>{formatAmount(receiveMonthlyBreakdown.sibk_share)}</strong></article>
+            <article className="metric-card"><div className="metric-top"><span>Custody fee (billed, same months)</span></div><strong>{formatAmount(receiveMonthlyBreakdown.custody_fee)}</strong></article>
+          </div>
+        </div>}
         {scheduleQuery.isLoading ? <div className="detail-loading"><LoaderCircle className="spin" size={18} />Loading accrual schedule…</div>
           : scheduleQuery.error ? <ErrorNotice message={readError(scheduleQuery.error)} />
           : scheduleRows.length ? <>
