@@ -4,7 +4,8 @@ import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Download, LoaderCircle, Printer, RefreshCw } from "lucide-react"
 import { apiRequest } from "@/lib/api/client"
-import { EmptyState, ErrorState, KpiCard, downloadCSV, formatAmount, readError, toDMY, todayISODate, toNumber } from "./report-helpers"
+import { EmptyState, ErrorState, downloadCSV, formatAmount, readError, toDMY, todayISODate, toNumber } from "./report-helpers"
+import { StatementKpi, StatementLogo } from "./statement-kit"
 
 type QuickRange = "year" | "12m" | "custom"
 
@@ -108,23 +109,24 @@ export function SibkStatementPage({ apiUrl, token }: { apiUrl: string; token: st
         <div className="statement-print-area">
           <div className="statement-letterhead">
             <div>
-              <div className="statement-brand">SALAAM INVESTMENT BANK</div>
-              <h2>SIBK Share &amp; Fee Allocation Report</h2>
-              <p>Confidential · Institutional Operations Report</p>
+              <StatementLogo />
+              <h1 className="statement-title">SIBK Share &amp; Fee Allocation Report</h1>
+              <h2>Institutional Operations Report</h2>
+              <p>Confidential · Institutional Distribution Only</p>
             </div>
             <table className="statement-meta">
               <tbody>
                 <tr><td>Report Period</td><td>{humanDate(String(period.start_date || ""))} – {humanDate(String(period.end_date || ""))}</td></tr>
                 <tr><td>Generation Date</td><td>{todayHuman()}</td></tr>
-                <tr><td>Account Category</td><td>Special Interest Bearing Account (SIBK) Pool</td></tr>
+                <tr><td>Account Category</td><td>SIBK Pool</td></tr>
               </tbody>
             </table>
           </div>
 
-          <div className="metrics-grid" style={{ marginBottom: 14 }}>
-            <KpiCard label="Total SIBK-allocated principal" value={formatAmount(statement.total_sibk_principal)} note={`${rows.length} active mandates`} />
-            <KpiCard label="Total accrued SIBK share (period)" value={formatAmount(statement.total_sibk_share)} />
-            <KpiCard label="Outstanding SIBK payable" value={formatAmount(statement.total_outstanding_sibk)} note="Not yet claimed from custody" />
+          <div className="statement-kpi-row">
+            <StatementKpi label={`Total SIBK-allocated principal (${rows.length} mandates)`} value={formatAmount(statement.total_sibk_principal)} />
+            <StatementKpi label="Total accrued SIBK share (period)" value={formatAmount(statement.total_sibk_share)} />
+            <StatementKpi label="Outstanding SIBK payable" value={formatAmount(statement.total_outstanding_sibk)} />
           </div>
 
           <h3 className="statement-section-title">Portfolio SIBK share &amp; fee allocation summary</h3>
@@ -167,22 +169,33 @@ export function SibkStatementPage({ apiUrl, token }: { apiUrl: string; token: st
       ) : null}
 
       <style jsx>{`
-        .statement-print-area { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 22px; }
-        .statement-letterhead { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; border-bottom: 2px solid #18685e; padding-bottom: 14px; margin-bottom: 14px; flex-wrap: wrap; }
-        .statement-brand { color: #18685e; font-weight: 700; letter-spacing: 0.04em; font-size: 12px; margin-bottom: 6px; }
-        .statement-letterhead h2 { margin: 0 0 4px; font-size: 20px; color: #172c3d; }
-        .statement-letterhead p { margin: 0; color: #7c8992; font-size: 10px; }
-        .statement-meta { border-collapse: collapse; font-size: 10px; }
-        .statement-meta td { padding: 2px 10px 2px 0; color: #495a66; }
+        .statement-print-area { background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 28px; }
+        .statement-letterhead { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; border-bottom: 1px solid #d7dde1; padding-bottom: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+        .statement-title { margin: 14px 0 2px; font-size: 20px; font-weight: 800; color: #16284a; letter-spacing: -0.01em; }
+        .statement-letterhead h2 { margin: 0 0 3px; font-size: 13px; font-weight: 650; color: #37465a; }
+        .statement-letterhead p { margin: 0; color: #8b969d; font-size: 9px; letter-spacing: 0.05em; text-transform: uppercase; }
+        .statement-meta { border-collapse: collapse; font-size: 10px; border: 1px solid #e4e9ec; border-radius: 8px; }
+        .statement-meta td { padding: 5px 14px; color: #495a66; }
+        .statement-meta tr:first-child td { padding-top: 9px; }
+        .statement-meta tr:last-child td { padding-bottom: 9px; }
         .statement-meta td:first-child { color: #8b969d; white-space: nowrap; }
-        .statement-meta td:last-child { font-weight: 650; color: #172c3d; }
-        .statement-section-title { font-size: 12px; color: #172c3d; margin: 18px 0 8px; }
+        .statement-meta td:last-child { font-weight: 650; color: #16284a; text-align: right; }
+        .statement-kpi-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
+        .statement-kpi { border: 1px solid #e4e9ec; border-top: 3px solid #2f8f7e; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+        .statement-kpi span { font-size: 9px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: #8b969d; }
+        .statement-kpi strong { font-size: 19px; font-weight: 750; color: #16284a; }
+        .statement-section-title { font-size: 12px; font-weight: 750; letter-spacing: 0.03em; text-transform: uppercase; color: #16284a; margin: 22px 0 8px; }
         .statement-table { width: 100%; border-collapse: collapse; font-size: 10.5px; margin-bottom: 4px; }
-        .statement-table th { text-align: left; border-bottom: 1px solid var(--border); padding: 6px 8px; color: #8b969d; font-weight: 650; text-transform: uppercase; font-size: 9px; }
-        .statement-table td { padding: 6px 8px; border-bottom: 1px solid #f1f3f4; color: #293c49; }
-        .statement-total-row td { font-weight: 700; border-top: 1px solid var(--border); }
-        .statement-footer { margin-top: 20px; border-top: 1px solid var(--border); padding-top: 10px; }
+        .statement-table thead tr { background: #f4f6f7; }
+        .statement-table th { text-align: left; padding: 7px 10px; color: #68767f; font-weight: 650; font-size: 10px; border-bottom: 1px solid #e4e9ec; }
+        .statement-table td { padding: 7px 10px; border-bottom: 1px solid #f1f3f4; color: #293c49; }
+        .statement-total-row td { font-weight: 700; border-top: 1px solid #c7cfd3; background: #f8f9fa; }
+        .statement-footer { margin-top: 22px; border-top: 1px solid #d7dde1; padding-top: 10px; }
         .statement-footer p { margin: 2px 0; color: #8b969d; font-size: 9px; }
+        .statement-logo { display: flex; align-items: center; gap: 10px; }
+        .statement-wordmark { display: flex; flex-direction: column; line-height: 1.15; }
+        .statement-wordmark strong { font-size: 19px; font-weight: 800; color: #16284a; letter-spacing: 0.01em; }
+        .statement-wordmark span { font-size: 9px; font-weight: 650; letter-spacing: 0.12em; color: #37465a; }
         @media print {
           .no-print, .sidebar, .topbar, .breadcrumb { display: none !important; }
           .page-heading { margin-bottom: 10px; }
