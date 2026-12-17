@@ -155,7 +155,7 @@ export function ClientStatementsPage({ apiUrl, token }: { apiUrl: string; token:
             <StatementKpi label={`Net cash balance (${currency})`} value={formatAmount(statement.cash_balance)} />
           </div>
           <p className="field-hint" style={{ marginTop: -8, marginBottom: 14 }}>
-            Total portfolio value {formatAmount(statement.total_portfolio_value)} · Client share {String(portfolio.client_share_percentage || "")}% · SIBK share {String(portfolio.sibk_share_percentage || "")}%
+            Total portfolio value {formatAmount(statement.total_portfolio_value)}
           </p>
 
           <h3 className="statement-section-title">Portfolio summary &amp; asset allocation</h3>
@@ -219,15 +219,13 @@ export function ClientStatementsPage({ apiUrl, token }: { apiUrl: string; token:
             <EmptyState title="No fixed deposits" description="This portfolio has no fixed deposits on record." />
           )}
 
-          <h3 className="statement-section-title">Fees &amp; income distribution summary</h3>
+          <h3 className="statement-section-title">Profit distribution summary</h3>
           <table className="statement-table statement-summary-table">
             <tbody>
               <tr><td>Gross accrued investment profit</td><td>{formatAmount(statement.gross_accrued_profit)}</td></tr>
               <tr><td>Less: withholding tax at source</td><td>({formatAmount(statement.wht_amount)})</td></tr>
               <tr><td>Less: custody fees billed</td><td>({formatAmount(statement.custody_fee_total)})</td></tr>
-              <tr className="statement-total-row"><td>Net distributable profit</td><td>{formatAmount(statement.net_profit)}</td></tr>
-              <tr><td>Client share ({String(portfolio.client_share_percentage || "")}%)</td><td>{formatAmount(statement.client_share)}</td></tr>
-              <tr><td>SIBK share ({String(portfolio.sibk_share_percentage || "")}%)</td><td>{formatAmount(statement.sibk_share)}</td></tr>
+              <tr className="statement-total-row"><td>Net profit due to client</td><td>{formatAmount(statement.client_share)}</td></tr>
             </tbody>
           </table>
 
