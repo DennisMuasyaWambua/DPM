@@ -275,6 +275,13 @@ func UpdatePortfolioHandler(c *gin.Context) {
 		return
 	}
 
+	if _, ok := updates["client_share_percentage"]; ok {
+		initializers.DB.Model(&models.FixedDeposit{}).Where("portfolio_id = ?", portfolioID).Updates(map[string]interface{}{
+			"client_share_percentage": updates["client_share_percentage"],
+			"sibk_share_percentage":   updates["sibk_share_percentage"],
+		})
+	}
+
 	initializers.DB.Preload("Client").Preload("CustodianBank").First(&portfolio, "id = ?", portfolioID)
 
 	c.JSON(200, gin.H{
