@@ -50,6 +50,7 @@ func CreateBankHandler(c *gin.Context) {
 		CustodyFeeRatePct       string `json:"custody_fee_rate_pct"`
 		CustodyFeeExciseDutyPct string `json:"custody_fee_excise_duty_pct"`
 		CustodyFeeVATPct        string `json:"custody_fee_vat_pct"`
+		WHTRatePct              string `json:"wht_rate_pct"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -91,6 +92,11 @@ func CreateBankHandler(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	whtRate, err := parsePct(body.WHTRatePct, "wht_rate_pct")
+	if err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
 
 	bank := models.Bank{
 		BankCode:   body.BankCode,
@@ -105,6 +111,7 @@ func CreateBankHandler(c *gin.Context) {
 		CustodyFeeRatePct:       custodyRate,
 		CustodyFeeExciseDutyPct: custodyExcise,
 		CustodyFeeVATPct:        custodyVAT,
+		WHTRatePct:              whtRate,
 	}
 
 	if body.CountryCode != "" {
@@ -167,6 +174,7 @@ func UpdateBankHandler(c *gin.Context) {
 		CustodyFeeRatePct       string `json:"custody_fee_rate_pct"`
 		CustodyFeeExciseDutyPct string `json:"custody_fee_excise_duty_pct"`
 		CustodyFeeVATPct        string `json:"custody_fee_vat_pct"`
+		WHTRatePct              string `json:"wht_rate_pct"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(400, gin.H{"error": "Failed to read request body: " + err.Error()})
@@ -228,6 +236,12 @@ func UpdateBankHandler(c *gin.Context) {
 		return
 	} else if present {
 		updates["custody_fee_vat_pct"] = value
+	}
+	if value, present, err := parsePct(body.WHTRatePct); err != nil {
+		c.JSON(400, gin.H{"error": err.Error()})
+		return
+	} else if present {
+		updates["wht_rate_pct"] = value
 	}
 
 	if len(updates) == 0 {

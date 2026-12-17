@@ -30,6 +30,13 @@ type FixedDepositAccrual struct {
 	AccruedProfit decimal.Decimal `gorm:"type:numeric(24,2);not null" json:"accrued_profit"`
 	CumulativeProfit decimal.Decimal `gorm:"type:numeric(24,2);not null" json:"cumulative_profit"`
 
+	// WHT withheld at source on AccruedProfit (see Bank.WHTRatePct), and
+	// what's left after it — the amount actually receivable and booked to
+	// Accrued Income. Zero WHT for a bank with no rate configured.
+	WHTRatePct     decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"wht_rate_pct"`
+	WHTAmount      decimal.Decimal `gorm:"type:numeric(24,2);not null;default:0" json:"wht_amount"`
+	NetOfWHTProfit decimal.Decimal `gorm:"type:numeric(24,2);not null;default:0" json:"net_of_wht_profit"`
+
 	Status string `gorm:"size:20;not null;default:'CALCULATED'" json:"status"`
 	// CALCULATED, POSTED, REVERSED
 

@@ -256,6 +256,16 @@ td > span:not(.status-chip) { display: block; overflow: hidden; text-overflow: e
 .preset-option small { font-size: 9px; color: #929da3; }
 .radio-dot { width: 13px; height: 13px; border: 1px solid #bac5ca; border-radius: 50%; }
 .radio-dot.selected { border: 4px solid #398277; }
+.filter-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.segmented { display: inline-flex; border: 1px solid #dfe5e8; border-radius: 7px; background: #f4f6f7; padding: 2px; }
+.segmented-option { min-height: 28px; padding: 0 11px; border: none; border-radius: 5px; background: transparent; color: #687783; font-size: 10px; font-weight: 650; white-space: nowrap; }
+.segmented-option:hover { color: #445762; }
+.segmented-option.active { background: #fff; color: #18685e; box-shadow: 0 1px 2px rgba(23, 44, 61, .12); }
+.filter-pill { display: inline-flex; align-items: center; gap: 2px; border: 1px solid #dfe5e8; border-radius: 7px; padding: 0 2px; min-height: 32px; }
+.filter-pill span { font-size: 10px; font-weight: 650; color: #293c49; padding: 0 6px; min-width: 110px; text-align: center; }
+.filter-pill .icon-button { width: 28px; height: 28px; }
+.filter-select { min-height: 32px; border: 1px solid #dfe5e8; border-radius: 7px; background: #fff; padding: 0 9px; outline: none; color: #293c49; font-size: 10px; font-weight: 650; }
+.filter-select:focus { border-color: #6a9c92; box-shadow: 0 0 0 3px #e8f2ef; }
 .settings-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .saved-indicator { color: #37816f; display: flex; align-items: center; gap: 5px; font-size: 9px; }
 .setting-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid #edf0f2; }

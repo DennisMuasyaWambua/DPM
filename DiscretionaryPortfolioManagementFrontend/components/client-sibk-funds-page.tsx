@@ -194,42 +194,35 @@ export function FundsSplitPage({
         </div>
       </div>
 
-      <div className="workflow-card" style={{ marginBottom: 14 }}>
-        <div className="panel-title">
-          <strong>Date range</strong>
-          <span>The API returns all-time totals; narrowing the range here recomputes every figure from the underlying transactions.</span>
+      <div className="filter-bar" style={{ marginBottom: 14 }}>
+        <div className="segmented">
+          <button className={quickRange === "year" ? "segmented-option active" : "segmented-option"} onClick={() => applyQuickRange("year")}>This year</button>
+          <button className={quickRange === "12m" ? "segmented-option active" : "segmented-option"} onClick={() => applyQuickRange("12m")}>Last 12m</button>
+          <button className={quickRange === "all" ? "segmented-option active" : "segmented-option"} onClick={() => applyQuickRange("all")}>All time</button>
         </div>
-        <div className="filter-row">
-          <label className="field-label">
-            Start date
-            <input
-              type="date"
-              value={startDate}
-              disabled={!token}
-              onChange={(event) => {
-                setStartDate(event.target.value)
-                setQuickRange("all")
-              }}
-            />
-          </label>
-          <label className="field-label">
-            End date
-            <input
-              type="date"
-              value={endDate}
-              disabled={!token}
-              onChange={(event) => {
-                setEndDate(event.target.value)
-                setQuickRange("all")
-              }}
-            />
-          </label>
-          <div className="quick-pills">
-            <button className={`pill ${quickRange === "year" ? "pill-active" : ""}`} onClick={() => applyQuickRange("year")}>This year</button>
-            <button className={`pill ${quickRange === "12m" ? "pill-active" : ""}`} onClick={() => applyQuickRange("12m")}>Last 12m</button>
-            <button className={`pill ${quickRange === "all" ? "pill-active" : ""}`} onClick={() => applyQuickRange("all")}>All time</button>
-          </div>
-        </div>
+        <input
+          type="date"
+          className="filter-select"
+          aria-label="Start date"
+          value={startDate}
+          disabled={!token}
+          onChange={(event) => {
+            setStartDate(event.target.value)
+            setQuickRange("all")
+          }}
+        />
+        <span style={{ color: "#99a4aa", fontSize: 10 }}>to</span>
+        <input
+          type="date"
+          className="filter-select"
+          aria-label="End date"
+          value={endDate}
+          disabled={!token}
+          onChange={(event) => {
+            setEndDate(event.target.value)
+            setQuickRange("all")
+          }}
+        />
       </div>
 
       {currencyTotals.length > 0 && (
@@ -441,35 +434,6 @@ export function FundsSplitPage({
       )}
 
       <style jsx>{`
-        .filter-row {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 14px;
-          align-items: end;
-        }
-        .quick-pills {
-          display: flex;
-          gap: 6px;
-        }
-        .pill {
-          border: 1px solid var(--border);
-          background: #fff;
-          color: #596a75;
-          border-radius: 999px;
-          padding: 7px 13px;
-          font-size: 10px;
-          font-weight: 600;
-          white-space: nowrap;
-          height: fit-content;
-        }
-        .pill:hover {
-          background: #f7f9fa;
-        }
-        .pill-active {
-          background: var(--primary);
-          border-color: var(--primary);
-          color: #fff;
-        }
         .tab-row {
           display: flex;
           gap: 4px;

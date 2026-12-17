@@ -50,6 +50,13 @@ type Bank struct {
 	CustodyFeeExciseDutyPct decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"custody_fee_excise_duty_pct"`
 	CustodyFeeVATPct        decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"custody_fee_vat_pct"`
 
+	// WHTRatePct is the withholding tax the bank deducts at source from each
+	// month's gross profit before crediting it, e.g. Kenya's 15% on Wakala/
+	// fixed-deposit profit. Zero means no WHT is withheld. A bank with no
+	// rate configured accrues its full gross profit, unchanged from before
+	// this field existed.
+	WHTRatePct decimal.Decimal `gorm:"type:numeric(8,4);not null;default:0" json:"wht_rate_pct"`
+
 	FixedDeposits []FixedDeposit `gorm:"foreignKey:BankID" json:"fixed_deposits,omitempty"`
 
 	CreatedAt time.Time      `json:"created_at"`

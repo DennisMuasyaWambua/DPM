@@ -61,6 +61,8 @@ func ClientOperationsRoutes(incoming gin.IRoutes) {
 	incoming.GET("/balancesheet", handlers.GetBalanceSheetHandler)
 	incoming.GET("/profitandloss", handlers.GetProfitAndLossHandler)
 	incoming.GET("/cashflowstatement", handlers.GetCashFlowStatementHandler)
+	incoming.GET("/reports/client-statement", handlers.GetClientStatementHandler)
+	incoming.GET("/reports/sibk-statement", handlers.GetSIBKStatementHandler)
 
 	incoming.GET("/portfolios/:id/payables", handlers.GetPortfolioPayablesHandler)
 	incoming.GET("/payables", handlers.GetAllPortfolioPayablesHandler)

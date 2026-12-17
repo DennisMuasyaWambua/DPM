@@ -24,6 +24,7 @@ const (
 	accountCustodyFeePayable    = "2330" // Cr: custody fee payable to bank
 	accountCustodyFeeExpense    = "5230" // Dr: custody fee expense
 	accountClientDistributions  = "3130" // Dr: profit distributions paid out to clients (drawings)
+	accountWHTExpense           = "5210" // Dr: withholding tax deducted at source on monthly gross profit
 )
 
 // custodyCashAccountCode picks the custody cash account matching a deposit's

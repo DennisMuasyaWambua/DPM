@@ -306,6 +306,14 @@ func RunAccrualsForAllHandler(c *gin.Context) {
 // profit never itself pays the custodian.
 type ProfitPayoutBreakdown struct {
 	GrossAmount decimal.Decimal `json:"gross_amount"`
+	// WHTAmount is withheld at source by the bank before it ever reaches
+	// custody (see Bank.WHTRatePct); NetAmount (= GrossAmount - WHTAmount)
+	// is what actually lands in custody and is cleared from Accrued Income.
+	WHTAmount decimal.Decimal `json:"wht_amount"`
+	NetAmount decimal.Decimal `json:"net_amount"`
+	// NetProfit is what's actually split between client and SIBK: NetAmount
+	// less the same months' custody fee.
+	NetProfit   decimal.Decimal `json:"net_profit"`
 	ClientShare decimal.Decimal `json:"client_share"`
 	SIBKShare   decimal.Decimal `json:"sibk_share"`
 	CustodyFee  decimal.Decimal `json:"custody_fee"`
@@ -334,11 +342,15 @@ func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepos
 		return nil, nil, nil
 	}
 
-	payoutAmount := decimal.Zero
+	grossAmount := decimal.Zero
+	whtAmount := decimal.Zero
+	payoutAmount := decimal.Zero // net of WHT — what the bank actually pays into custody
 	accrualIDs := make([]uuid.UUID, 0, len(unpaidAccruals))
 	periodEnds := make([]time.Time, 0, len(unpaidAccruals))
 	for _, accrual := range unpaidAccruals {
-		payoutAmount = payoutAmount.Add(accrual.AccruedProfit)
+		grossAmount = grossAmount.Add(accrual.AccruedProfit)
+		whtAmount = whtAmount.Add(accrual.WHTAmount)
+		payoutAmount = payoutAmount.Add(accrual.NetOfWHTProfit)
 		accrualIDs = append(accrualIDs, accrual.ID)
 		periodEnds = append(periodEnds, accrual.PeriodEnd)
 	}
@@ -365,14 +377,19 @@ func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepos
 		return nil, nil, err
 	}
 
-	sibkShare := payoutAmount.Mul(fd.SIBKSharePercentage).Div(decimal.NewFromInt(100))
-	clientShare := payoutAmount.Sub(sibkShare)
-
 	var custodyFeeTotal struct{ Total decimal.Decimal }
 	initializers.DB.Model(&models.FixedDepositCustodyFee{}).
 		Select("COALESCE(SUM(total_fee),0) as total").
 		Where("fixed_deposit_id = ? AND period_end IN ?", fd.ID, periodEnds).
 		Scan(&custodyFeeTotal)
+
+	// Net profit — what's actually left to share between client and SIBK —
+	// is the bank's net-of-WHT payout less the same months' custody fee, not
+	// the raw gross. The custody fee is still its own separate liability
+	// (see billCustodyFees); it's only subtracted here to work out the split.
+	netProfit := payoutAmount.Sub(custodyFeeTotal.Total)
+	sibkShare := netProfit.Mul(fd.SIBKSharePercentage).Div(decimal.NewFromInt(100)).Round(2)
+	clientShare := netProfit.Sub(sibkShare)
 
 	lines := []journalLineInput{
 		{AccountCode: custodyCashAccountCode(fd.Currency), Description: "Profit received into custody", Debit: payoutAmount, Credit: decimal.Zero},
@@ -402,7 +419,10 @@ func payoutSpecificAccruals(fd models.FixedDeposit, accruals []models.FixedDepos
 	initializers.DB.Model(&transaction).Update("journal_entry_id", entry.ID)
 
 	breakdown := &ProfitPayoutBreakdown{
-		GrossAmount: payoutAmount,
+		GrossAmount: grossAmount,
+		WHTAmount:   whtAmount,
+		NetAmount:   payoutAmount,
+		NetProfit:   netProfit,
 		ClientShare: clientShare,
 		SIBKShare:   sibkShare,
 		CustodyFee:  custodyFeeTotal.Total,

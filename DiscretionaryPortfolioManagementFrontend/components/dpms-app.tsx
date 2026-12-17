@@ -8,7 +8,7 @@ import {
   Landmark, LayoutDashboard, LogOut, Menu, MoreHorizontal, Plus, RefreshCw, Search, Settings,
   ShieldCheck, SlidersHorizontal, TrendingUp, Users, Wallet, X, BriefcaseBusiness, BookOpen,
   Layers3, ReceiptText, ChartNoAxesCombined, ArrowRight, LoaderCircle, AlertCircle, CheckCircle2,
-  Scale, ClipboardList, LineChart, ArrowRightLeft,
+  Scale, ClipboardList, LineChart, ArrowRightLeft, FileText, FileBarChart2,
 } from "lucide-react"
 import { apiRequest, ApiError, DEFAULT_API_BASE_URL, displayValue, getField, normalizeBaseUrl, unwrapCollection } from "@/lib/api/client"
 import { AccrualsPage } from "./accruals-page"
@@ -17,6 +17,8 @@ import { ProfitAndLossPage } from "./profit-and-loss-page"
 import { CashFlowPage } from "./cash-flow-page"
 import { FundsSplitPage } from "./client-sibk-funds-page"
 import { PayablesPage } from "./payables-page"
+import { ClientStatementsPage } from "./client-statements-page"
+import { SibkStatementPage } from "./sibk-statement-page"
 
 type Module = { id: string; label: string; group: string; icon: typeof Users; list?: string; singular?: string; creates?: string; detail?: string; template?: boolean; upload?: boolean }
 const modules: Module[] = [
@@ -35,6 +37,8 @@ const modules: Module[] = [
   { id: "profit-and-loss", label: "Profit & loss", group: "Accounting", icon: LineChart },
   { id: "cash-flow", label: "Cash flow statement", group: "Accounting", icon: ArrowRightLeft },
   { id: "opening-balances", label: "Opening balances", group: "Accounting", icon: FileSpreadsheet, template: true, upload: true },
+  { id: "client-statements", label: "Client statements", group: "Reports", icon: FileText },
+  { id: "sibk-statement", label: "SIBK statement", group: "Reports", icon: FileBarChart2 },
   { id: "payables", label: "Payables", group: "Administration", icon: CircleDollarSign },
   { id: "banks", label: "Banks", group: "Administration", icon: Building2, list: "/api/getbanks", singular: "bank", creates: "/api/createbank" },
   { id: "settings", label: "Settings", group: "Administration", icon: Settings },
@@ -48,7 +52,7 @@ const moduleMeta: Record<string, { description: string; columns: string[]; paylo
   "chart-of-accounts": { description: "Accounting classification used by portfolio operations.", columns: ["account_code", "account_name", "description", "account_type", "level", "statement", "normal_balance", "currency"], payload: { account_code: "", account_name: "", description: "", account_type: "ASSET", level: "Account", statement: "BS", normal_balance: "Dr", currency: "KES" } },
   journals: { description: "Read-only accounting journal history from the backend.", columns: ["entry_number", "entry_date", "description", "source_type", "status", "total_debit", "total_credit"] },
   "journal-lines": { description: "Transaction-level debit and credit detail.", columns: ["account.account_code", "account.account_name", "debit", "credit", "currency", "description", "created_at"] },
-  banks: { description: "Maintain custodial bank reference information.", columns: ["bank_code", "name", "branch_name", "swift_code", "country_code", "custody_fee_basis", "custody_fee_rate_pct", "email", "phone"], payload: { bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "" } },
+  banks: { description: "Maintain custodial bank reference information.", columns: ["bank_code", "name", "branch_name", "swift_code", "country_code", "custody_fee_basis", "custody_fee_rate_pct", "wht_rate_pct", "email", "phone"], payload: { bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "", wht_rate_pct: "" } },
 }
 
 const operationFor: Record<string, { path: string; method: string; body?: Record<string, unknown>; label: string; bulk?: boolean }[]> = {
@@ -159,6 +163,10 @@ export function DpmsApp() {
   const [fdStatusFilter, setFdStatusFilter] = useState("")
   const [fdMaturityStart, setFdMaturityStart] = useState("")
   const [fdMaturityEnd, setFdMaturityEnd] = useState("")
+  const [pfClientFilter, setPfClientFilter] = useState("")
+  const [pfCustodianFilter, setPfCustodianFilter] = useState("")
+  const [pfCurrencyFilter, setPfCurrencyFilter] = useState("")
+  const [pfStatusFilter, setPfStatusFilter] = useState("")
   const [dialog, setDialog] = useState<"create" | "operation" | "detail" | "edit" | null>(null)
   const [selectedOperation, setSelectedOperation] = useState<{ path: string; method: string; body?: Record<string, unknown>; label: string; bulk?: boolean } | null>(null)
   const [selectedId, setSelectedId] = useState("")
@@ -168,7 +176,7 @@ export function DpmsApp() {
   const [jsonPayload, setJsonPayload] = useState("{}")
   const [formError, setFormError] = useState("")
   const [operationOutput, setOperationOutput] = useState<unknown>(null)
-  const [activeGroups, setActiveGroups] = useState<Record<string, boolean>>({ "Overview": true, "Relationship management": true, "Investment management": true, "Accounting": true, "Administration": true })
+  const [activeGroups, setActiveGroups] = useState<Record<string, boolean>>({ "Overview": true, "Relationship management": true, "Investment management": true, "Accounting": true, "Reports": true, "Administration": true })
   const [mobileNav, setMobileNav] = useState(false)
   const [portfolioDetailId, setPortfolioDetailId] = useState("")
 
@@ -219,6 +227,40 @@ export function DpmsApp() {
     rows.forEach((item) => { const s = String(getField(item, "status") || "").trim(); if (s) set.add(s) })
     return Array.from(set).sort()
   }, [rows, active])
+  const pfClientOptions = useMemo(() => {
+    if (active !== "portfolios") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const name = String(getField(item, "client.name") || "").trim(); if (name) set.add(name) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const pfCustodianOptions = useMemo(() => {
+    if (active !== "portfolios") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const name = String(getField(item, "custodian_bank.name") || "").trim(); if (name) set.add(name) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const pfCurrencyOptions = useMemo(() => {
+    if (active !== "portfolios") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const c = String(getField(item, "base_currency") || "").trim(); if (c) set.add(c) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const pfStatusOptions = useMemo(() => {
+    if (active !== "portfolios") return []
+    const set = new Set<string>()
+    rows.forEach((item) => { const s = String(getField(item, "status") || "").trim(); if (s) set.add(s) })
+    return Array.from(set).sort()
+  }, [rows, active])
+  const portfolioMetricsQuery = useQuery({
+    queryKey: ["portfolio-metrics", apiUrl, token],
+    queryFn: async () => {
+      const endpoints = ["/api/getfixeddeposits", "/api/accruals"]
+      const results = await Promise.allSettled(endpoints.map((path) => apiRequest(apiUrl, path, {}, token)))
+      return results.map((result) => result.status === "fulfilled" ? unwrapCollection(result.value.data) : [])
+    },
+    enabled: !!token && active === "portfolios",
+    retry: false,
+  })
   const filteredRows = useMemo(() => {
     const term = search.toLowerCase().trim()
     let next = rows
@@ -231,8 +273,14 @@ export function DpmsApp() {
       if (fdMaturityStart) next = next.filter((item) => String(getField(item, "maturity_date") || "") >= fdMaturityStart)
       if (fdMaturityEnd) next = next.filter((item) => String(getField(item, "maturity_date") || "").slice(0, 10) <= fdMaturityEnd)
     }
+    if (active === "portfolios") {
+      if (pfClientFilter) next = next.filter((item) => String(getField(item, "client.name") || "") === pfClientFilter)
+      if (pfCustodianFilter) next = next.filter((item) => String(getField(item, "custodian_bank.name") || "") === pfCustodianFilter)
+      if (pfCurrencyFilter) next = next.filter((item) => String(getField(item, "base_currency") || "") === pfCurrencyFilter)
+      if (pfStatusFilter) next = next.filter((item) => String(getField(item, "status") || "") === pfStatusFilter)
+    }
     return next
-  }, [rows, search, active, fdPortfolioFilter, fdBankFilter, fdCurrencyFilter, fdStatusFilter, fdMaturityStart, fdMaturityEnd])
+  }, [rows, search, active, fdPortfolioFilter, fdBankFilter, fdCurrencyFilter, fdStatusFilter, fdMaturityStart, fdMaturityEnd, pfClientFilter, pfCustodianFilter, pfCurrencyFilter, pfStatusFilter])
 
   const dashboardQueries = useQuery({
     queryKey: ["dashboard-lists", apiUrl, token],
@@ -380,22 +428,40 @@ export function DpmsApp() {
         <header className="topbar"><div className="topbar-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={20} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active === "dashboard" ? "Overview" : active === "portfolio-detail" ? "Portfolio details" : current.label}</strong></div></div><div className="topbar-actions"><label className="global-search"><Search size={16} /><input aria-label="Search the current view" placeholder="Search records..." value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>/</kbd></label><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><div className="user-menu"><div className="user-avatar">{userName.slice(0, 1).toUpperCase()}</div><div className="user-copy"><strong>{userName}</strong><span>{previewMode ? "Read-only preview" : "Investment operations"}</span></div><button onClick={previewMode ? exitPreview : logout} className="logout-button" title={previewMode ? "Exit preview" : "Sign out"} aria-label={previewMode ? "Exit preview" : "Sign out"}><LogOut size={17} /></button></div></div></header>
         <div className="page-content">
           {previewMode && <div className="notice-banner preview-mode-banner" role="status"><div className="notice-icon"><ShieldCheck size={18} /></div><div><strong>Read-only screen preview</strong><span>No API URL or sign-in is needed to navigate. Live records and actions require an authenticated backend connection.</span></div><button onClick={exitPreview}>Exit preview <ArrowRight size={15} /></button></div>}
-          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} search={search} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
+          {active === "dashboard" ? <Dashboard apiConnected={!!token} previewMode={previewMode} queries={dashRows} loading={dashboardQueries.isLoading} error={dashboardQueries.error} onNavigate={navigate} onRefresh={() => { if (token) void dashboardQueries.refetch() }} onOperation={(operation) => openOperation(operation)} /> : active === "settings" ? previewMode ? <PreviewSettings /> : <SettingsPanel apiUrl={apiUrl} setApiUrl={setApiUrl} defaultUrl={DEFAULT_API_BASE_URL} authenticated={!!token} onLogout={logout} /> : active === "opening-balances" ? <OpeningBalancesPage apiUrl={apiUrl} token={token} /> : active === "payouts" || active === "profit-receipts" ? <OperationsPage active={active} apiUrl={apiUrl} token={token} onOperation={openOperation} output={operationOutput} /> : active === "accruals" ? <AccrualsPage apiUrl={apiUrl} token={token} search={search} onOperation={openOperation} output={operationOutput} onOpenPosting={openJournalPosting} /> : active === "payables" ? <PayablesPage apiUrl={apiUrl} token={token} search={search} /> :active === "funds-split" ? <FundsSplitPage apiUrl={apiUrl} token={token} search={search} onOpenPosting={openJournalPosting} /> : active === "balance-sheet" ? <BalanceSheetPage apiUrl={apiUrl} token={token} /> : active === "profit-and-loss" ? <ProfitAndLossPage apiUrl={apiUrl} token={token} /> : active === "cash-flow" ? <CashFlowPage apiUrl={apiUrl} token={token} /> : active === "client-statements" ? <ClientStatementsPage apiUrl={apiUrl} token={token} /> : active === "sibk-statement" ? <SibkStatementPage apiUrl={apiUrl} token={token} /> : active === "portfolio-detail" ? <PortfolioDetailPage apiUrl={apiUrl} token={token} portfolioId={portfolioDetailId} onBack={() => navigate("portfolios")} onEdit={(record) => openEdit("portfolios", portfolioDetailId, record)} onOpenPosting={openJournalPosting} /> : <section><PageHeader title={current.label} description={meta?.description || `Review ${current.label.toLowerCase()} returned by the connected backend.`} actions={<>{current.creates && <button className="primary-button" onClick={openCreate}><Plus size={16} />New {current.singular}</button>}{operationFor[active]?.map((operation) => <button key={operation.label} className="secondary-button" onClick={() => openOperation(operation)}>{operation.label}</button>)}</>} />
             {operationOutput !== null && <OutputNotice data={operationOutput} />}
             {active === "journal-lines" && filteredRows.length > 0 && <JournalLinesTotals rows={filteredRows} />}
-            {active === "fixed-deposits" && <div className="workflow-card" style={{ marginBottom: 14 }}>
-              <div className="panel-title"><strong>Filters</strong></div>
-              <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, maxWidth: "none" }}>
-                <label className="field-label" style={{ minWidth: 180 }}>Portfolio<select value={fdPortfolioFilter} onChange={(event) => setFdPortfolioFilter(event.target.value)}><option value="">All</option>{fdPortfolioOptions.map(([id, code]) => <option key={id} value={id}>{code}</option>)}</select></label>
-                <label className="field-label" style={{ minWidth: 160 }}>Bank<select value={fdBankFilter} onChange={(event) => setFdBankFilter(event.target.value)}><option value="">All</option>{fdBankOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>
-                <label className="field-label" style={{ minWidth: 120 }}>Currency<select value={fdCurrencyFilter} onChange={(event) => setFdCurrencyFilter(event.target.value)}><option value="">All</option>{fdCurrencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}</select></label>
-                <label className="field-label" style={{ minWidth: 150 }}>Status<select value={fdStatusFilter} onChange={(event) => setFdStatusFilter(event.target.value)}><option value="">All</option>{fdStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>
-                <label className="field-label" style={{ minWidth: 160 }}>Maturity from<input type="date" value={fdMaturityStart} onChange={(event) => setFdMaturityStart(event.target.value)} /></label>
-                <label className="field-label" style={{ minWidth: 160 }}>Maturity to<input type="date" value={fdMaturityEnd} onChange={(event) => setFdMaturityEnd(event.target.value)} /></label>
-              </div>
+            {active === "portfolios" && (() => {
+              const [metricDeposits, metricAccruals] = (portfolioMetricsQuery.data as (unknown[] | [])[] | undefined) || [[], []]
+              const activeCount = rows.filter((item) => String(getField(item, "status") || "").toUpperCase() === "ACTIVE").length
+              const avgSibk = rows.length ? rows.reduce((sum: number, item) => sum + toNumber(getField(item, "sibk_share_percentage")), 0) / rows.length : 0
+              const metrics = [
+                { label: "Total AUM (all portfolios)", value: sumAmountByCurrency(metricDeposits || [], "principal_amount", ["currency"]), icon: Wallet, note: "Sum of every fixed deposit's principal — indicative across currencies" },
+                { label: "Active portfolios", value: `${activeCount} of ${rows.length}`, icon: BriefcaseBusiness, note: "From portfolio register" },
+                { label: "Total accrued profit", value: sumAmountByCurrency(metricAccruals || [], "accrued_profit", ["fixed_deposit.currency", "currency"]), icon: TrendingUp, note: "Sum of every accrual recorded" },
+                { label: "SIBK share pool (avg)", value: rows.length ? `${avgSibk.toFixed(1)}%` : "Unavailable", icon: Scale, note: "Average SIBK share percentage across portfolios" },
+              ]
+              return <div className="metrics-grid" style={{ marginBottom: 14 }}>{metrics.map((metric) => { const Icon = metric.icon; return <article className="metric-card" key={metric.label}><div className="metric-top"><span>{metric.label}</span><div className="metric-icon"><Icon size={17} /></div></div><strong className={metric.value === "Unavailable" ? "metric-unavailable" : ""}>{portfolioMetricsQuery.isLoading || dataQuery.isLoading ? "Loading…" : metric.value}</strong><span className="metric-note">{metric.note}</span></article> })}</div>
+            })()}
+            {(active === "fixed-deposits" || active === "portfolios") && <div className="filter-bar" style={{ marginBottom: 14 }}>
+              {active === "fixed-deposits" && <>
+                <select className="filter-select" value={fdPortfolioFilter} onChange={(event) => setFdPortfolioFilter(event.target.value)}><option value="">All portfolios</option>{fdPortfolioOptions.map(([id, code]) => <option key={id} value={id}>{code}</option>)}</select>
+                <select className="filter-select" value={fdBankFilter} onChange={(event) => setFdBankFilter(event.target.value)}><option value="">All banks</option>{fdBankOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+                <select className="filter-select" value={fdCurrencyFilter} onChange={(event) => setFdCurrencyFilter(event.target.value)}><option value="">All currencies</option>{fdCurrencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                <select className="filter-select" value={fdStatusFilter} onChange={(event) => setFdStatusFilter(event.target.value)}><option value="">All statuses</option>{fdStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+                <input type="date" className="filter-select" aria-label="Maturity from" value={fdMaturityStart} onChange={(event) => setFdMaturityStart(event.target.value)} />
+                <span style={{ color: "#99a4aa", fontSize: 10 }}>to</span>
+                <input type="date" className="filter-select" aria-label="Maturity to" value={fdMaturityEnd} onChange={(event) => setFdMaturityEnd(event.target.value)} />
+              </>}
+              {active === "portfolios" && <>
+                <select className="filter-select" value={pfClientFilter} onChange={(event) => setPfClientFilter(event.target.value)}><option value="">All clients</option>{pfClientOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+                <select className="filter-select" value={pfCustodianFilter} onChange={(event) => setPfCustodianFilter(event.target.value)}><option value="">All custodians</option>{pfCustodianOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+                <select className="filter-select" value={pfCurrencyFilter} onChange={(event) => setPfCurrencyFilter(event.target.value)}><option value="">All currencies</option>{pfCurrencyOptions.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+                <select className="filter-select" value={pfStatusFilter} onChange={(event) => setPfStatusFilter(event.target.value)}><option value="">All statuses</option>{pfStatusOptions.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+              </>}
             </div>}
-            <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => { setSearch(""); if (active === "fixed-deposits") { setFdPortfolioFilter(""); setFdBankFilter(""); setFdCurrencyFilter(""); setFdStatusFilter(""); setFdMaturityStart(""); setFdMaturityEnd("") } }}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
-              {dataQuery.isLoading ? <TableSkeleton /> : dataQuery.error ? <ErrorState message={readError(dataQuery.error)} onRetry={() => dataQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={meta?.columns || Object.keys((filteredRows[0] as Record<string, unknown>) || {}).slice(0, 8)} onSelect={(id) => { if (!id) return; if (active === "portfolios") { openPortfolioDetail(id); return } if (active === "clients" || active === "banks") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; if (record) { openEdit(active, id, record); return } } if (active === "journal-lines") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; const journalEntryId = record?.journal_entry_id ? String(record.journal_entry_id) : ""; if (journalEntryId) openJournalPosting(journalEntryId); return } if (current.detail) { setDetailOverride(null); setSelectedId(id); setDialog("detail") } }} footerRow={active === "journal-lines" ? journalLinesFooterRow(filteredRows) : undefined} /> : <EmptyState title={`No ${current.label.toLowerCase()} returned`} description={dataQuery.data ? "The API returned no records matching this view." : "Connect to the backend to load current records. No sample financial data is displayed."} action={current.creates && token ? <button className="secondary-button" onClick={openCreate}><Plus size={15} />Create {current.singular}</button> : undefined} />}
+            <section className="data-panel"><div className="panel-toolbar"><div className="panel-title"><strong>{current.label} register</strong><span>{dataQuery.isLoading ? "Loading records" : `${filteredRows.length} records`}</span></div><div className="table-actions"><button className="secondary-button compact" disabled={!token} onClick={() => { if (token) void dataQuery.refetch() }}><RefreshCw size={15} />Refresh</button><button className="secondary-button compact" onClick={() => { setSearch(""); if (active === "fixed-deposits") { setFdPortfolioFilter(""); setFdBankFilter(""); setFdCurrencyFilter(""); setFdStatusFilter(""); setFdMaturityStart(""); setFdMaturityEnd("") } if (active === "portfolios") { setPfClientFilter(""); setPfCustodianFilter(""); setPfCurrencyFilter(""); setPfStatusFilter("") } }}><Filter size={15} />Clear filters</button><button className="icon-button subtle"><MoreHorizontal size={18} /></button></div></div>
+              {dataQuery.isLoading ? <TableSkeleton /> : dataQuery.error ? <ErrorState message={readError(dataQuery.error)} onRetry={() => dataQuery.refetch()} apiUrl={apiUrl} /> : filteredRows.length ? <DataTable rows={filteredRows} columns={meta?.columns || Object.keys((filteredRows[0] as Record<string, unknown>) || {}).slice(0, 8)} onSelect={(id) => { if (!id) return; if (active === "portfolios") { openPortfolioDetail(id); return } if (active === "clients" || active === "banks") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; if (record) { openEdit(active, id, record); return } } if (active === "journal-lines") { const record = filteredRows.find((item) => getId(item) === id) as Record<string, unknown> | undefined; const journalEntryId = record?.journal_entry_id ? String(record.journal_entry_id) : ""; if (journalEntryId) openJournalPosting(journalEntryId); return } if (current.detail) { setDetailOverride(null); setSelectedId(id); setDialog("detail") } }} footerRow={active === "journal-lines" ? journalLinesFooterRow(filteredRows) : active === "portfolios" && filteredRows.length ? portfoliosFooterRow(filteredRows) : undefined} /> : <EmptyState title={`No ${current.label.toLowerCase()} returned`} description={dataQuery.data ? "The API returned no records matching this view." : "Connect to the backend to load current records. No sample financial data is displayed."} action={current.creates && token ? <button className="secondary-button" onClick={openCreate}><Plus size={15} />Create {current.singular}</button> : undefined} />}
               {filteredRows.length > 0 && <div className="table-footer"><span>Showing {filteredRows.length} of {rows.length} records</span><div><button disabled aria-label="Previous page"><ChevronLeft size={16} /></button><span className="page-current">1</span><button disabled aria-label="Next page"><ChevronRight size={16} /></button></div></div>}
             </section>
           </section>}
@@ -447,6 +513,19 @@ function journalLinesFooterRow(rows: unknown[]): Record<string, React.ReactNode>
   const totalDebit = rows.reduce((sum: number, item) => sum + toNumber(getField(item, "debit")), 0)
   const totalCredit = rows.reduce((sum: number, item) => sum + toNumber(getField(item, "credit")), 0)
   return { "account.account_name": "Total", debit: totalDebit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), credit: totalCredit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+}
+function portfoliosFooterRow(rows: unknown[]): Record<string, React.ReactNode> {
+  const activeCount = rows.filter((item) => String(getField(item, "status") || "").toUpperCase() === "ACTIVE").length
+  const currencies = Array.from(new Set(rows.map((item) => String(getField(item, "base_currency") || "")).filter(Boolean))).sort()
+  const avgClientShare = rows.length ? rows.reduce((sum: number, item) => sum + toNumber(getField(item, "client_share_percentage")), 0) / rows.length : 0
+  const avgSibkShare = rows.length ? rows.reduce((sum: number, item) => sum + toNumber(getField(item, "sibk_share_percentage")), 0) / rows.length : 0
+  return {
+    portfolio_code: `Total (${rows.length})`,
+    base_currency: currencies.join(" / ") || "—",
+    client_share_percentage: `${avgClientShare.toFixed(1)} avg`,
+    sibk_share_percentage: `${avgSibkShare.toFixed(1)} avg`,
+    status: `${activeCount} Active`,
+  }
 }
 function JournalLinesTotals({ rows }: { rows: unknown[] }) {
   const totalDebit = rows.reduce((sum: number, item) => sum + toNumber(getField(item, "debit")), 0)
@@ -514,6 +593,7 @@ function OpeningBalancesPage({ apiUrl, token }: { apiUrl: string; token: string 
   const [portfolioId, setPortfolioId] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [linesFile, setLinesFile] = useState<File | null>(null)
+  const [linesAsOfDate, setLinesAsOfDate] = useState("")
   const [depositsError, setDepositsError] = useState("")
   const [linesError, setLinesError] = useState("")
   const [uploadOutput, setUploadOutput] = useState<unknown>(null)
@@ -572,6 +652,7 @@ function OpeningBalancesPage({ apiUrl, token }: { apiUrl: string; token: string 
     mutationFn: async () => {
       const body = new FormData()
       body.append("file", linesFile!)
+      if (linesAsOfDate) body.append("as_of_date", toDMY(linesAsOfDate))
       return (await apiRequest(apiUrl, `/api/portfolios/${encodeURIComponent(portfolioId)}/openingbalancelines`, { method: "POST", body }, token)).data
     },
     onSuccess: (result) => { setLinesUploadOutput(result); setLinesError("") },
@@ -604,6 +685,11 @@ function OpeningBalancesPage({ apiUrl, token }: { apiUrl: string; token: string 
     <div className="workflow-card" style={{ marginTop: 16 }}>
       <div className="panel-title"><strong>Opening balance lines (cutover)</strong><span>Post a portfolio's opening trial balance — profit already earned on holdings (not yet received) and its custody cash balance — as a single balanced journal entry</span></div>
       <div className="workflow-form">
+        <label className="field-label" style={{ minWidth: 200 }}>
+          Cutover as-of date
+          <input type="date" value={linesAsOfDate} disabled={!token} onChange={(event) => setLinesAsOfDate(event.target.value)} />
+          <span className="field-hint">The trial balance's own date (e.g. prior year end) — defaults to today if left blank.</span>
+        </label>
         <button className="secondary-button" disabled={!token} onClick={downloadLinesTemplate}><Download size={16} />Download lines template</button>
         <label className="file-drop"><FileSpreadsheet size={22} /><strong>{linesFile ? linesFile.name : "Choose completed lines file"}</strong><span>{linesFile ? `${(linesFile.size / 1024).toFixed(1)} KB` : "CSV or XLSX: account_code, holding_id, currency, debit, credit, description"}</span><input type="file" accept=".xlsx,.csv" disabled={!token} onChange={(event) => { setLinesFile(event.target.files?.[0] || null); previewLinesMutation.reset(); setLinesUploadOutput(null) }} /></label>
         <div className="table-actions">
@@ -707,12 +793,12 @@ function PortfolioCreateForm({ apiUrl, token, pending, error, onCancel, onSubmit
   </>
 }
 function BankCreateForm({ pending, error, onCancel, onSubmit }: { pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
-  const [form, setForm] = useState({ bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "" })
+  const [form, setForm] = useState({ bank_code: "", name: "", branch_name: "", swift_code: "", country_code: "KE", address: "", email: "", phone: "", custody_fee_basis: "PRINCIPAL", custody_fee_rate_pct: "", custody_fee_excise_duty_pct: "", custody_fee_vat_pct: "", wht_rate_pct: "" })
   const [localError, setLocalError] = useState("")
   function submit() {
     if (!form.bank_code || !form.name) { setLocalError("Bank code and name are required."); return }
     setLocalError("")
-    onSubmit({ bank_code: form.bank_code, name: form.name, branch_name: form.branch_name, swift_code: form.swift_code, country_code: form.country_code, address: form.address, email: form.email, phone: form.phone, custody_fee_basis: form.custody_fee_basis, custody_fee_rate_pct: form.custody_fee_rate_pct, custody_fee_excise_duty_pct: form.custody_fee_excise_duty_pct, custody_fee_vat_pct: form.custody_fee_vat_pct })
+    onSubmit({ bank_code: form.bank_code, name: form.name, branch_name: form.branch_name, swift_code: form.swift_code, country_code: form.country_code, address: form.address, email: form.email, phone: form.phone, custody_fee_basis: form.custody_fee_basis, custody_fee_rate_pct: form.custody_fee_rate_pct, custody_fee_excise_duty_pct: form.custody_fee_excise_duty_pct, custody_fee_vat_pct: form.custody_fee_vat_pct, wht_rate_pct: form.wht_rate_pct })
   }
   return <>
     <p className="modal-description">Register a new custodial bank. Fields marked required must be completed before submitting.</p>
@@ -730,21 +816,24 @@ function BankCreateForm({ pending, error, onCancel, onSubmit }: { pending: boole
   </>
 }
 // CustodyFeeFormulaFields lets the user key in a custodian bank's own
-// custody fee billing formula: which basis it's struck on (a twelfth of an
-// annual rate on the principal, or a straight percentage of the month's own
-// profit), the rate itself, and any excise duty / VAT gross-up on top of
-// it. Absa: PRINCIPAL, 0.1, 20, 16. BOA: PROFIT, 1, 0, 0.
-function CustodyFeeFormulaFields<T extends { custody_fee_basis: string; custody_fee_rate_pct: string; custody_fee_excise_duty_pct: string; custody_fee_vat_pct: string }>({ form, setForm }: { form: T; setForm: (next: T) => void }) {
+// custody fee billing formula: which basis it's struck on (an annual rate on
+// the principal prorated by actual days held over 365, or a straight
+// percentage of the month's own profit), the rate itself, any excise duty /
+// VAT gross-up on top of it, and the withholding tax the bank deducts at
+// source from profit before crediting it. Absa: PRINCIPAL, 0.1, 20, 16, WHT
+// 15. BOA: PROFIT, 1, 0, 0, WHT 15.
+function CustodyFeeFormulaFields<T extends { custody_fee_basis: string; custody_fee_rate_pct: string; custody_fee_excise_duty_pct: string; custody_fee_vat_pct: string; wht_rate_pct: string }>({ form, setForm }: { form: T; setForm: (next: T) => void }) {
   return <div className="form-section">
     <p className="field-label" style={{ marginBottom: 4 }}>Custody fee billing formula</p>
     <p className="modal-description" style={{ marginTop: 0 }}>How this bank charges custody fees. Leave the rate at 0 for a bank with no custody fee.</p>
     <label className="field-label">Basis<select value={form.custody_fee_basis} onChange={(event) => setForm({ ...form, custody_fee_basis: event.target.value })}>
-      <option value="PRINCIPAL">Principal — rate% ÷ 12, every month held (e.g. Absa)</option>
+      <option value="PRINCIPAL">Principal — rate% × days held ÷ 365 (e.g. Absa)</option>
       <option value="PROFIT">Profit — rate% of that month's own profit (e.g. BOA)</option>
     </select></label>
     <label className="field-label">Rate %<input type="text" value={form.custody_fee_rate_pct} onChange={(event) => setForm({ ...form, custody_fee_rate_pct: event.target.value })} placeholder="e.g. 0.1 (Absa) or 1 (BOA)" /></label>
     <label className="field-label">Excise duty % (on the base fee)<input type="text" value={form.custody_fee_excise_duty_pct} onChange={(event) => setForm({ ...form, custody_fee_excise_duty_pct: event.target.value })} placeholder="e.g. 20 — leave blank for none" /></label>
     <label className="field-label">VAT % (on fee + excise duty)<input type="text" value={form.custody_fee_vat_pct} onChange={(event) => setForm({ ...form, custody_fee_vat_pct: event.target.value })} placeholder="e.g. 16 — leave blank for none" /></label>
+    <label className="field-label">Withholding tax % (deducted at source on profit)<input type="text" value={form.wht_rate_pct} onChange={(event) => setForm({ ...form, wht_rate_pct: event.target.value })} placeholder="e.g. 15 — leave blank for none" /></label>
   </div>
 }
 function str(value: unknown): string { return value === null || value === undefined ? "" : String(value) }
@@ -773,7 +862,7 @@ function ClientEditForm({ record, pending, error, onCancel, onSubmit }: { record
   </>
 }
 function BankEditForm({ record, pending, error, onCancel, onSubmit }: { record: Record<string, unknown>; pending: boolean; error: string; onCancel: () => void; onSubmit: (body: Record<string, unknown>) => void }) {
-  const [form, setForm] = useState({ name: str(record.name), branch_name: str(record.branch_name), swift_code: str(record.swift_code), country_code: str(record.country_code), address: str(record.address), email: str(record.email), phone: str(record.phone), status: str(record.status), custody_fee_basis: str(record.custody_fee_basis) || "PRINCIPAL", custody_fee_rate_pct: str(record.custody_fee_rate_pct), custody_fee_excise_duty_pct: str(record.custody_fee_excise_duty_pct), custody_fee_vat_pct: str(record.custody_fee_vat_pct) })
+  const [form, setForm] = useState({ name: str(record.name), branch_name: str(record.branch_name), swift_code: str(record.swift_code), country_code: str(record.country_code), address: str(record.address), email: str(record.email), phone: str(record.phone), status: str(record.status), custody_fee_basis: str(record.custody_fee_basis) || "PRINCIPAL", custody_fee_rate_pct: str(record.custody_fee_rate_pct), custody_fee_excise_duty_pct: str(record.custody_fee_excise_duty_pct), custody_fee_vat_pct: str(record.custody_fee_vat_pct), wht_rate_pct: str(record.wht_rate_pct) })
   const [localError, setLocalError] = useState("")
   function submit() {
     if (!form.name) { setLocalError("Name is required."); return }

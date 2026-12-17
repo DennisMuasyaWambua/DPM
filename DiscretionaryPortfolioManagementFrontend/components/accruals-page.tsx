@@ -367,97 +367,75 @@ export function AccrualsPage({
 
       {output !== null && <OutputNotice data={output} />}
 
-      <div className="workflow-card accrual-filter-card">
-        <div className="panel-title">
-          <strong>Period filter</strong>
-        </div>
-        <div className="filter-grid">
-          <label className="field-label">
-            Start date
-            <input
-              type="date"
-              value={startDate}
-              disabled={!token}
-              onChange={(event) => {
-                setStartDate(event.target.value)
-                setQuickRange("custom")
-              }}
-            />
-          </label>
-          <label className="field-label">
-            End date
-            <input
-              type="date"
-              value={endDate}
-              disabled={!token}
-              onChange={(event) => {
-                setEndDate(event.target.value)
-                setQuickRange("custom")
-              }}
-            />
-          </label>
-          <div className="quick-pills">
-            <button className={`pill ${quickRange === "year" ? "pill-active" : ""}`} onClick={() => applyQuickRange("year")}>This year</button>
-            <button className={`pill ${quickRange === "12m" ? "pill-active" : ""}`} onClick={() => applyQuickRange("12m")}>Last 12m</button>
-            <button
-              className={`pill ${quickRange === "custom" ? "pill-active" : ""}`}
-              onClick={() => {
-                setQuickRange("custom")
-                setStartDate("")
-                setEndDate("")
-              }}
-            >
-              All history
-            </button>
-          </div>
-          <label className="field-label">
-            Portfolio
-            <select value={portfolioFilter} onChange={(event) => setPortfolioFilter(event.target.value)}>
-              <option value="">All</option>
-              {portfolioOptions.map(([id, code]) => (
-                <option key={id} value={id}>{code}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Custodian
-            <select value={custodianFilter} onChange={(event) => setCustodianFilter(event.target.value)}>
-              <option value="">All</option>
-              {custodianOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field-label">
-            Status
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-              <option value="">All</option>
-              <option value="active">Active · accruing</option>
-              <option value="received">Fully received</option>
-            </select>
-          </label>
-          <label className="field-label">
-            Currency
-            <select value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)}>
-              <option value="">All</option>
-              {currencyOptions.map((currency) => (
-                <option key={currency} value={currency}>{currency}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="filter-footer">
+      <div className="filter-bar" style={{ marginBottom: 14 }}>
+        <div className="segmented">
+          <button className={quickRange === "year" ? "segmented-option active" : "segmented-option"} onClick={() => applyQuickRange("year")}>This year</button>
+          <button className={quickRange === "12m" ? "segmented-option active" : "segmented-option"} onClick={() => applyQuickRange("12m")}>Last 12m</button>
           <button
-            className="secondary-button compact"
-            disabled={!token}
+            className={quickRange === "custom" && !startDate && !endDate ? "segmented-option active" : "segmented-option"}
             onClick={() => {
-              if (token) void accrualsQuery.refetch()
+              setQuickRange("custom")
+              setStartDate("")
+              setEndDate("")
             }}
           >
-            <RefreshCw size={13} />
-            Refresh
+            All history
           </button>
         </div>
+        <input
+          type="date"
+          className="filter-select"
+          value={startDate}
+          disabled={!token}
+          onChange={(event) => {
+            setStartDate(event.target.value)
+            setQuickRange("custom")
+          }}
+        />
+        <span style={{ color: "#99a4aa", fontSize: 10 }}>to</span>
+        <input
+          type="date"
+          className="filter-select"
+          value={endDate}
+          disabled={!token}
+          onChange={(event) => {
+            setEndDate(event.target.value)
+            setQuickRange("custom")
+          }}
+        />
+        <select className="filter-select" value={portfolioFilter} onChange={(event) => setPortfolioFilter(event.target.value)}>
+          <option value="">All portfolios</option>
+          {portfolioOptions.map(([id, code]) => (
+            <option key={id} value={id}>{code}</option>
+          ))}
+        </select>
+        <select className="filter-select" value={custodianFilter} onChange={(event) => setCustodianFilter(event.target.value)}>
+          <option value="">All custodians</option>
+          {custodianOptions.map((name) => (
+            <option key={name} value={name}>{name}</option>
+          ))}
+        </select>
+        <select className="filter-select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
+          <option value="">All statuses</option>
+          <option value="active">Active · accruing</option>
+          <option value="received">Fully received</option>
+        </select>
+        <select className="filter-select" value={currencyFilter} onChange={(event) => setCurrencyFilter(event.target.value)}>
+          <option value="">All currencies</option>
+          {currencyOptions.map((currency) => (
+            <option key={currency} value={currency}>{currency}</option>
+          ))}
+        </select>
+        <button
+          className="icon-button"
+          aria-label="Refresh"
+          disabled={!token}
+          onClick={() => {
+            if (token) void accrualsQuery.refetch()
+          }}
+        >
+          <RefreshCw size={14} />
+        </button>
       </div>
 
       <section className="data-panel">
@@ -545,16 +523,28 @@ export function AccrualsPage({
                               <strong>{formatAmount(receiveMonthlyBreakdown.gross_amount)}</strong>
                             </article>
                             <article className="metric-card">
+                              <div className="metric-top"><span>WHT withheld at source</span></div>
+                              <strong>{formatAmount(receiveMonthlyBreakdown.wht_amount)}</strong>
+                            </article>
+                            <article className="metric-card">
+                              <div className="metric-top"><span>Net received into custody</span></div>
+                              <strong>{formatAmount(receiveMonthlyBreakdown.net_amount)}</strong>
+                            </article>
+                            <article className="metric-card">
+                              <div className="metric-top"><span>Custody fee</span></div>
+                              <strong>{formatAmount(receiveMonthlyBreakdown.custody_fee)}</strong>
+                            </article>
+                            <article className="metric-card">
+                              <div className="metric-top"><span>Net profit (split between client and SIBK)</span></div>
+                              <strong>{formatAmount(receiveMonthlyBreakdown.net_profit)}</strong>
+                            </article>
+                            <article className="metric-card">
                               <div className="metric-top"><span>Client share</span></div>
                               <strong>{formatAmount(receiveMonthlyBreakdown.client_share)}</strong>
                             </article>
                             <article className="metric-card">
                               <div className="metric-top"><span>SIBK share</span></div>
                               <strong>{formatAmount(receiveMonthlyBreakdown.sibk_share)}</strong>
-                            </article>
-                            <article className="metric-card">
-                              <div className="metric-top"><span>Custody fee</span></div>
-                              <strong>{formatAmount(receiveMonthlyBreakdown.custody_fee)}</strong>
                             </article>
                           </div>
                         </div>
@@ -738,16 +728,28 @@ export function AccrualsPage({
                     <strong>{formatAmount(receiveBreakdown.gross_amount)}</strong>
                   </article>
                   <article className="metric-card">
+                    <div className="metric-top"><span>WHT withheld at source</span></div>
+                    <strong>{formatAmount(receiveBreakdown.wht_amount)}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <div className="metric-top"><span>Net received into custody</span></div>
+                    <strong>{formatAmount(receiveBreakdown.net_amount)}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <div className="metric-top"><span>Custody fee (billed, same months)</span></div>
+                    <strong>{formatAmount(receiveBreakdown.custody_fee)}</strong>
+                  </article>
+                  <article className="metric-card">
+                    <div className="metric-top"><span>Net profit (split between client and SIBK)</span></div>
+                    <strong>{formatAmount(receiveBreakdown.net_profit)}</strong>
+                  </article>
+                  <article className="metric-card">
                     <div className="metric-top"><span>Client share</span></div>
                     <strong>{formatAmount(receiveBreakdown.client_share)}</strong>
                   </article>
                   <article className="metric-card">
                     <div className="metric-top"><span>SIBK share</span></div>
                     <strong>{formatAmount(receiveBreakdown.sibk_share)}</strong>
-                  </article>
-                  <article className="metric-card">
-                    <div className="metric-top"><span>Custody fee (billed, same months)</span></div>
-                    <strong>{formatAmount(receiveBreakdown.custody_fee)}</strong>
                   </article>
                 </div>
                 <div className="modal-footer">
@@ -786,50 +788,6 @@ export function AccrualsPage({
       )}
 
       <style jsx>{`
-        .accrual-filter-card {
-          margin-bottom: 14px;
-          gap: 14px;
-        }
-
-        .filter-grid {
-          display: grid;
-          grid-template-columns: repeat(3, minmax(140px, 1fr));
-          gap: 14px;
-          align-items: end;
-        }
-
-        .quick-pills {
-          display: flex;
-          gap: 6px;
-          align-items: center;
-        }
-
-        .pill {
-          border: 1px solid var(--border);
-          background: #fff;
-          color: #596a75;
-          border-radius: 999px;
-          padding: 7px 13px;
-          font-size: 10px;
-          font-weight: 600;
-          white-space: nowrap;
-        }
-
-        .pill:hover {
-          background: #f7f9fa;
-        }
-
-        .pill-active {
-          background: var(--primary);
-          border-color: var(--primary);
-          color: #fff;
-        }
-
-        .filter-footer {
-          display: flex;
-          justify-content: flex-end;
-        }
-
         .deposits-list > div {
           border-bottom: 1px solid #edf0f2;
         }
@@ -1000,9 +958,6 @@ export function AccrualsPage({
           .deposit-row {
             grid-template-columns: 1fr;
             gap: 6px;
-          }
-          .filter-grid {
-            grid-template-columns: 1fr;
           }
         }
       `}</style>

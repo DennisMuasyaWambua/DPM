@@ -43,6 +43,14 @@ type AccrualScheduleMonth struct {
 	AccruedProfit decimal.Decimal `json:"accrued_profit"`
 	// CumulativeProfit is the running total through this month's end.
 	CumulativeProfit decimal.Decimal `json:"cumulative_profit"`
+
+	// WHT withheld at source on this month's gross profit, under the
+	// deposit's own bank's rate (see Bank.WHTRatePct) — zero for a bank with
+	// no rate configured. NetOfWHTProfit is what's actually receivable and
+	// what the bank actually pays into custody: AccruedProfit less WHTAmount.
+	WHTRatePct     decimal.Decimal `json:"wht_rate_pct"`
+	WHTAmount      decimal.Decimal `json:"wht_amount"`
+	NetOfWHTProfit decimal.Decimal `json:"net_of_wht_profit"`
 	// Elapsed is true once this month has fully run as of the schedule's
 	// as-of date — what has actually been earned, as against what the
 	// schedule only projects for a month still in progress or still ahead.
@@ -63,13 +71,22 @@ type AccrualScheduleMonth struct {
 }
 
 // custodyFeeForMonth works out one month's custody fee under a bank's own
-// billing formula: a base fee (a twelfth of an annual rate on the
-// principal, or a straight percentage of the month's own gross profit),
-// then excise duty on that base, then VAT on the base-plus-excise — the
-// same three-step gross-up Absa's own invoice totals in, with BOA's
-// (rate-only, no gross-up) just the degenerate case of excise and VAT both
-// zero. See Bank.CustodyFeeBasis for the formula itself.
-func custodyFeeForMonth(bank models.Bank, principal, monthGrossProfit decimal.Decimal) (base, excise, vat, total decimal.Decimal) {
+// billing formula: a base fee (an annual rate on the principal prorated by
+// the actual days held that month over a 365-day year, or a straight
+// percentage of the month's own gross profit), then excise duty on that
+// base, then VAT on the base-plus-excise — the same three-step gross-up
+// Absa's own invoice totals in (principal × rate% × days ÷ 365, then ×1.20
+// excise, ×1.16 VAT), with BOA's (rate-only, no gross-up) just the
+// degenerate case of excise and VAT both zero. See Bank.CustodyFeeBasis for
+// the formula itself.
+// Each component is rounded to the cent as soon as it's computed, before
+// the next one is derived from it — not just at the end — so that the
+// stored base + excise + vat always sums to exactly the stored total.
+// Rounding only the final total (and leaving the DB column to round base,
+// excise and vat independently on insert) is what used to leave the three
+// stored parts a cent off their own stored sum, a mismatch that then
+// carried into the balance sheet not balancing to the cent.
+func custodyFeeForMonth(bank models.Bank, principal, monthGrossProfit decimal.Decimal, dayCount int) (base, excise, vat, total decimal.Decimal) {
 	if bank.CustodyFeeRatePct.IsZero() {
 		return decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero
 	}
@@ -78,26 +95,37 @@ func custodyFeeForMonth(bank models.Bank, principal, monthGrossProfit decimal.De
 	if bank.CustodyFeeBasis == models.CustodyFeeBasisProfit {
 		base = monthGrossProfit.Mul(rate)
 	} else {
-		base = principal.Mul(rate).Div(decimal.NewFromInt(12))
+		base = principal.Mul(rate).Mul(decimal.NewFromInt(int64(dayCount))).Div(decimal.NewFromInt(365))
 	}
+	base = base.Round(2)
 
-	excise = base.Mul(bank.CustodyFeeExciseDutyPct).Div(decimal.NewFromInt(100))
-	vat = base.Add(excise).Mul(bank.CustodyFeeVATPct).Div(decimal.NewFromInt(100))
+	excise = base.Mul(bank.CustodyFeeExciseDutyPct).Div(decimal.NewFromInt(100)).Round(2)
+	vat = base.Add(excise).Mul(bank.CustodyFeeVATPct).Div(decimal.NewFromInt(100)).Round(2)
 	total = base.Add(excise).Add(vat)
 	return base, excise, vat, total
 }
 
 // BuildFixedDepositAccrualSchedule projects a fixed deposit's whole accrual
-// schedule, one row per calendar month from the day after placement
-// (interest starts accruing once a full day has elapsed, matching the
-// day-count convention used for expected_profit at creation) through
-// maturity. It is a pure function of the deposit's own terms — nothing is
-// read from or written to the database, and calling it twice for the same
-// deposit and as-of date always produces the same schedule.
+// schedule, one row per calendar month from placement through maturity. It
+// is a pure function of the deposit's own terms — nothing is read from or
+// written to the database, and calling it twice for the same deposit and
+// as-of date always produces the same schedule.
+//
+// Each month's day count is a plain date subtraction — chunkEnd minus
+// chunkStart, no +1 — matching how Absa's own Wakala statements actually
+// credit monthly profit (reconciled against real statement figures in the
+// reference workbook): a deposit "rolled on the 1st" earns nothing for the
+// night spanning one month's last calendar day into the next month's first,
+// since that's the rollover boundary, not a night the money sat under that
+// month's placement. Chaining chunkStart=max(placement, this month's 1st)
+// and chunkEnd=min(maturity, this month's last day) reproduces that lost
+// night at every month boundary without any special-casing — only the
+// deposit's own first and last chunks (placement and maturity truncate the
+// month) come out different from a plain calendar month.
 func BuildFixedDepositAccrualSchedule(fd models.FixedDeposit, asOf time.Time) []AccrualScheduleMonth {
-	start := time.Date(fd.PlacementDate.Year(), fd.PlacementDate.Month(), fd.PlacementDate.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, 1)
-	end := time.Date(fd.MaturityDate.Year(), fd.MaturityDate.Month(), fd.MaturityDate.Day(), 0, 0, 0, 0, time.UTC)
-	if !end.After(start.AddDate(0, 0, -1)) {
+	placement := time.Date(fd.PlacementDate.Year(), fd.PlacementDate.Month(), fd.PlacementDate.Day(), 0, 0, 0, 0, time.UTC)
+	maturity := time.Date(fd.MaturityDate.Year(), fd.MaturityDate.Month(), fd.MaturityDate.Day(), 0, 0, 0, 0, time.UTC)
+	if !maturity.After(placement) {
 		return nil
 	}
 	asOf = time.Date(asOf.Year(), asOf.Month(), asOf.Day(), 0, 0, 0, 0, time.UTC)
@@ -105,25 +133,42 @@ func BuildFixedDepositAccrualSchedule(fd models.FixedDeposit, asOf time.Time) []
 	divisor := helpers.DayCountDivisor(fd.ProfitBasis)
 	months := make([]AccrualScheduleMonth, 0, 12)
 	cumulative := decimal.Zero
-	cursor := start
+	cursor := time.Date(placement.Year(), placement.Month(), 1, 0, 0, 0, 0, time.UTC)
 
-	for !cursor.After(end) {
+	for !cursor.After(maturity) {
 		monthEnd := time.Date(cursor.Year(), cursor.Month()+1, 0, 0, 0, 0, 0, time.UTC)
+
+		chunkStart := cursor
+		if placement.After(chunkStart) {
+			chunkStart = placement
+		}
 		chunkEnd := monthEnd
-		if chunkEnd.After(end) {
-			chunkEnd = end
+		if maturity.Before(chunkEnd) {
+			chunkEnd = maturity
 		}
 
-		dayCount := int(chunkEnd.Sub(cursor).Hours()/24) + 1
-		gross := fd.PrincipalAmount.Mul(fd.ProfitRate).Mul(decimal.NewFromInt(int64(dayCount))).Div(divisor)
+		dayCount := int(chunkEnd.Sub(chunkStart).Hours() / 24)
+		if dayCount <= 0 {
+			cursor = time.Date(cursor.Year(), cursor.Month()+1, 1, 0, 0, 0, 0, time.UTC)
+			continue
+		}
+
+		// Rounded to the cent immediately, same reasoning as custodyFeeForMonth:
+		// whtAmount is derived from this already-rounded gross, and netOfWHT is
+		// a subtraction of two already-rounded figures, so the stored net and
+		// WHT always sum to exactly the stored gross.
+		gross := fd.PrincipalAmount.Mul(fd.ProfitRate).Mul(decimal.NewFromInt(int64(dayCount))).Div(divisor).Round(2)
 		cumulative = cumulative.Add(gross)
 
-		custodyBase, custodyExcise, custodyVAT, custodyTotal := custodyFeeForMonth(fd.Bank, fd.PrincipalAmount, gross)
+		whtAmount := gross.Mul(fd.Bank.WHTRatePct).Div(decimal.NewFromInt(100)).Round(2)
+		netOfWHT := gross.Sub(whtAmount)
+
+		custodyBase, custodyExcise, custodyVAT, custodyTotal := custodyFeeForMonth(fd.Bank, fd.PrincipalAmount, gross, dayCount)
 
 		months = append(months, AccrualScheduleMonth{
 			Period:           chunkEnd.Format("2006-01"),
 			Label:            chunkEnd.Format("Jan 2006"),
-			PeriodStart:      cursor,
+			PeriodStart:      chunkStart,
 			PeriodEnd:        chunkEnd,
 			DayCount:         dayCount,
 			OpeningPrincipal: fd.PrincipalAmount,
@@ -131,6 +176,10 @@ func BuildFixedDepositAccrualSchedule(fd models.FixedDeposit, asOf time.Time) []
 			AccruedProfit:    gross,
 			CumulativeProfit: cumulative,
 			Elapsed:          !chunkEnd.After(asOf),
+
+			WHTRatePct:     fd.Bank.WHTRatePct,
+			WHTAmount:      whtAmount,
+			NetOfWHTProfit: netOfWHT,
 
 			CustodyFeeBasis:         fd.Bank.CustodyFeeBasis,
 			CustodyFeeRatePct:       fd.Bank.CustodyFeeRatePct,
@@ -142,7 +191,7 @@ func BuildFixedDepositAccrualSchedule(fd models.FixedDeposit, asOf time.Time) []
 			CustodyFeeTotal:         custodyTotal,
 		})
 
-		cursor = chunkEnd.AddDate(0, 0, 1)
+		cursor = time.Date(cursor.Year(), cursor.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	}
 
 	return months
@@ -310,10 +359,19 @@ func postCustodyFeeMonth(fd models.FixedDeposit, month AccrualScheduleMonth) (*m
 }
 
 // postAccrualMonth writes one schedule month as a posted FixedDepositAccrual
-// row and its journal entry — the same two-leg shape every accrual has
-// always posted (Dr Accrued Income / Cr Fixed Deposit Income), dated the
-// month's own end rather than whenever the desk got around to running it.
+// row and its journal entry, dated the month's own end rather than whenever
+// the desk got around to running it. WHT withheld at source (see
+// Bank.WHTRatePct) splits the entry into three legs instead of the old two —
+// Dr Accrued Income only for what's left after WHT, Dr WHT Expense for what
+// the bank withholds, Cr Fixed Deposit Income for the full gross — so
+// Accrued Income only ever carries what's actually still receivable. amount
+// is worked out against month's own WHTRatePct rather than reusing
+// month.WHTAmount directly, since a catch-up run's first month can post only
+// part of its gross (see AccrueFixedDepositSchedule).
 func postAccrualMonth(fd models.FixedDeposit, month AccrualScheduleMonth, amount, cumulative decimal.Decimal) (*models.FixedDepositAccrual, error) {
+	whtAmount := amount.Mul(month.WHTRatePct).Div(decimal.NewFromInt(100)).Round(2)
+	netAmount := amount.Sub(whtAmount)
+
 	newAccrual := models.FixedDepositAccrual{
 		FixedDepositID:   fd.ID,
 		AccrualDate:      month.PeriodEnd,
@@ -325,6 +383,9 @@ func postAccrualMonth(fd models.FixedDeposit, month AccrualScheduleMonth, amount
 		DayCountBasis:    fd.ProfitBasis,
 		AccruedProfit:    amount,
 		CumulativeProfit: cumulative,
+		WHTRatePct:       month.WHTRatePct,
+		WHTAmount:        whtAmount,
+		NetOfWHTProfit:   netAmount,
 		Status:           "CALCULATED",
 		FixedDeposit:     fd,
 	}
@@ -333,6 +394,16 @@ func postAccrualMonth(fd models.FixedDeposit, month AccrualScheduleMonth, amount
 		return nil, err
 	}
 
+	lines := []journalLineInput{
+		{AccountCode: accountAccruedIncome, Description: "Accrued profit receivable, net of WHT at source", Debit: netAmount, Credit: decimal.Zero},
+	}
+	if whtAmount.GreaterThan(decimal.Zero) {
+		lines = append(lines, journalLineInput{AccountCode: accountWHTExpense, Description: "Withholding tax deducted at source", Debit: whtAmount, Credit: decimal.Zero})
+	}
+	lines = append(lines,
+		journalLineInput{AccountCode: accountFixedDepositIncome, Description: "Gross profit income accrued", Debit: decimal.Zero, Credit: amount},
+	)
+
 	entry, err := postJournalEntry(
 		month.PeriodEnd,
 		fmt.Sprintf("Profit accrual for fixed deposit %s (%s)", fd.DepositNumber, month.Label),
@@ -340,10 +411,7 @@ func postAccrualMonth(fd models.FixedDeposit, month AccrualScheduleMonth, amount
 		&newAccrual.ID,
 		&fd.PortfolioID,
 		fd.Currency,
-		[]journalLineInput{
-			{AccountCode: accountAccruedIncome, Description: "Accrued profit receivable", Debit: amount, Credit: decimal.Zero},
-			{AccountCode: accountFixedDepositIncome, Description: "Gross profit income accrued", Debit: decimal.Zero, Credit: amount},
-		},
+		lines,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("accrual recorded but failed to post journal entry: %w", err)

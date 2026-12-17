@@ -217,25 +217,18 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
         </div>
       </div>
 
-      <div className="workflow-card" style={{ marginBottom: 14 }}>
-        <div className="panel-title">
-          <strong>Period</strong>
-          <span>Choose how to view this statement</span>
-        </div>
-        <div className="api-presets" style={{ marginBottom: granularity === "custom" ? 0 : 12 }}>
+      <div className="filter-bar" style={{ marginBottom: 14 }}>
+        <div className="segmented">
           {(["monthly", "quarterly", "annual", "custom"] as Granularity[]).map((g) => (
-            <button key={g} className="preset-option" onClick={() => changeGranularity(g)}>
-              <span className={granularity === g ? "radio-dot selected" : "radio-dot"} />
-              <span><b>{titleCase(g)}</b></span>
+            <button key={g} className={granularity === g ? "segmented-option active" : "segmented-option"} onClick={() => changeGranularity(g)}>
+              {titleCase(g)}
             </button>
           ))}
         </div>
-        {granularity === "custom" ? (
-          customPicker.picker
-        ) : (
-          <div className="workflow-form" style={{ flexDirection: "row", flexWrap: "wrap", gap: 14, alignItems: "center", maxWidth: "none" }}>
+        {granularity !== "custom" && (
+          <div className="filter-pill">
             <button
-              className="secondary-button compact"
+              className="icon-button"
               aria-label={`Previous ${unitNoun}`}
               onClick={() => {
                 const shifted = shiftGranularityUnit(granularity, year, unit, -1)
@@ -243,11 +236,11 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
                 setUnit(shifted.unit)
               }}
             >
-              <ChevronLeft size={15} />
+              <ChevronLeft size={14} />
             </button>
-            <strong style={{ minWidth: 150, textAlign: "center" }}>{current?.label}</strong>
+            <span>{current?.label}</span>
             <button
-              className="secondary-button compact"
+              className="icon-button"
               aria-label={`Next ${unitNoun}`}
               onClick={() => {
                 const shifted = shiftGranularityUnit(granularity, year, unit, 1)
@@ -255,19 +248,19 @@ export function ProfitAndLossPage({ apiUrl, token }: { apiUrl: string; token: st
                 setUnit(shifted.unit)
               }}
             >
-              <ChevronRight size={15} />
+              <ChevronRight size={14} />
             </button>
-            <label className="field-label" style={{ minWidth: 240, marginLeft: "auto" }}>
-              Compare to
-              <select value={compareMode} onChange={(event) => setCompareMode(event.target.value as CompareMode)}>
-                <option value="none">No comparison</option>
-                <option value="previous">Previous {unitNoun}</option>
-                <option value="last_year">Same {unitNoun} last year</option>
-              </select>
-            </label>
           </div>
         )}
+        {granularity !== "custom" && (
+          <select className="filter-select" value={compareMode} onChange={(event) => setCompareMode(event.target.value as CompareMode)}>
+            <option value="none">No comparison</option>
+            <option value="previous">vs previous {unitNoun}</option>
+            <option value="last_year">vs same {unitNoun} last year</option>
+          </select>
+        )}
       </div>
+      {granularity === "custom" && <div style={{ marginBottom: 14 }}>{customPicker.picker}</div>}
 
       {pnlQuery.isLoading ? (
         <div className="detail-loading">

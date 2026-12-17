@@ -66,8 +66,9 @@ func DownloadOpeningBalanceLinesTemplateHandler(c *gin.Context) {
 // @Accept       multipart/form-data
 // @Produce      json
 // @Security     ApiKeyAuth
-// @Param        id    path      string  true  "Portfolio ID"
-// @Param        file  formData  file    true  "Opening balance lines .csv or .xlsx file"
+// @Param        id           path      string  true   "Portfolio ID"
+// @Param        file         formData  file    true   "Opening balance lines .csv or .xlsx file"
+// @Param        as_of_date   formData  string  false  "Cutover's effective date, DD-MM-YYYY (defaults to today; set this to the trial balance's own date, e.g. prior year end, so earlier-period balance sheets pick it up)"
 // @Success      201   {object}  map[string]any
 // @Failure      400   {object}  map[string]any
 // @Failure      404   {object}  map[string]any
@@ -91,6 +92,23 @@ func UploadOpeningBalanceLinesHandler(c *gin.Context) {
 	if err != nil {
 		c.JSON(400, gin.H{"error": "Missing file upload (expected form field 'file')"})
 		return
+	}
+
+	// asOfDate is the cutover's own effective date — the day the trial
+	// balance these lines represent was struck (e.g. the prior year end) —
+	// not the day someone happens to run this upload. Defaulting to today
+	// when omitted keeps old callers working, but means a late-filed cutover
+	// imported after its effective date won't show up on a balance sheet run
+	// for that earlier date; always pass as_of_date for a true historical
+	// cutover.
+	asOfDate := time.Now()
+	if raw := strings.TrimSpace(c.PostForm("as_of_date")); raw != "" {
+		parsed, err := time.Parse("02-01-2006", raw)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid as_of_date, expected DD-MM-YYYY"})
+			return
+		}
+		asOfDate = parsed
 	}
 
 	rows, err := readRowsFromUpload(fileHeader, openingBalanceLinesSheetName)
@@ -145,7 +163,7 @@ func UploadOpeningBalanceLinesHandler(c *gin.Context) {
 	}
 
 	entry, err := postJournalEntry(
-		time.Now(),
+		asOfDate,
 		fmt.Sprintf("Opening balance cutover for portfolio %s", portfolio.PortfolioCode),
 		"OPENING_BALANCE",
 		&importBatch.ID,
