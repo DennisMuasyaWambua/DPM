@@ -90,18 +90,19 @@ func GetBalanceSheetHandler(c *gin.Context) {
 		Find(&lines)
 
 	type accountTotal struct {
-		code        string
-		name        string
-		accountType helpers.AccountType
-		statement   helpers.FinancialStatement
-		balance     decimal.Decimal
+		code          string
+		name          string
+		accountType   helpers.AccountType
+		statement     helpers.FinancialStatement
+		normalBalance helpers.NormalBalance
+		balance       decimal.Decimal
 	}
 	totalsByAccount := map[uuid.UUID]*accountTotal{}
 	for _, line := range lines {
 		account := line.Account
 		total, ok := totalsByAccount[account.ID]
 		if !ok {
-			total = &accountTotal{code: account.AccountCode, name: account.AccountName, accountType: account.AccountType, statement: account.Statement}
+			total = &accountTotal{code: account.AccountCode, name: account.AccountName, accountType: account.AccountType, statement: account.Statement, normalBalance: account.NormalBalance}
 			totalsByAccount[account.ID] = total
 		}
 		if account.NormalBalance == helpers.NormalBalanceCredit {
@@ -114,6 +115,19 @@ func GetBalanceSheetHandler(c *gin.Context) {
 	var assets, liabilities, equity []balanceSheetLine
 	totalAssets, totalLiabilities, totalEquity, netIncome := decimal.Zero, decimal.Zero, decimal.Zero, decimal.Zero
 
+	// contribution is total.balance signed so that it always adds toward the
+	// bucket's natural (expected) direction — a contra account (one whose own
+	// NormalBalance runs opposite the bucket's, e.g. a debit-normal "Drawings"
+	// equity account) must SUBTRACT from the bucket total, not add, since
+	// total.balance was computed in that account's own normal-balance
+	// direction, which is the opposite sense for a contra account.
+	contribution := func(total *accountTotal, bucketNormal helpers.NormalBalance) decimal.Decimal {
+		if total.normalBalance == bucketNormal {
+			return total.balance
+		}
+		return total.balance.Neg()
+	}
+
 	for _, total := range totalsByAccount {
 		if total.statement == helpers.StatementBalanceSheet {
 			if total.balance.IsZero() {
@@ -123,13 +137,13 @@ func GetBalanceSheetHandler(c *gin.Context) {
 			switch total.accountType {
 			case helpers.AccountAsset:
 				assets = append(assets, bsLine)
-				totalAssets = totalAssets.Add(total.balance)
+				totalAssets = totalAssets.Add(contribution(total, helpers.NormalBalanceDebit))
 			case helpers.AccountLiability:
 				liabilities = append(liabilities, bsLine)
-				totalLiabilities = totalLiabilities.Add(total.balance)
+				totalLiabilities = totalLiabilities.Add(contribution(total, helpers.NormalBalanceCredit))
 			case helpers.AccountEquity:
 				equity = append(equity, bsLine)
-				totalEquity = totalEquity.Add(total.balance)
+				totalEquity = totalEquity.Add(contribution(total, helpers.NormalBalanceCredit))
 			}
 			continue
 		}
