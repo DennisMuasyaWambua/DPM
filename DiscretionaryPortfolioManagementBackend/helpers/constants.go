@@ -88,3 +88,4 @@ const (
 	NormalBalanceDebit  NormalBalance = "Dr"
 	NormalBalanceCredit NormalBalance = "Cr"
 )
+

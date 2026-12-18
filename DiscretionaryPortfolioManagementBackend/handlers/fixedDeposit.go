@@ -12,6 +12,19 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// CreateFixedDepositHandler places a new fixed deposit under a portfolio.
+// @Summary      Create fixed deposit
+// @Description  Places a new fixed deposit, with an optional per-deposit client/SIBK profit-split
+// @Tags         fixed-deposits
+// @Accept       json
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        body  body      object{portfolio_id=string,bank_id=string,deposit_number=string,bank_reference=string,currency=string,principal_amount=string,profit_rate=string,profit_basis=string,profit_method=string,product_structure=string,shariah_approval_ref=string,placement_date=string,maturity_date=string,auto_renewal=bool,maturity_instruction=string,client_share_percentage=string,sibk_share_percentage=string}  true  "Fixed deposit details"
+// @Success      201   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /api/createfixeddeposit [post]
 func CreateFixedDepositHandler(c *gin.Context) {
 	var body struct {
 		PortfolioID        string `json:"portfolio_id"`
@@ -29,6 +42,10 @@ func CreateFixedDepositHandler(c *gin.Context) {
 		MaturityDate       string `json:"maturity_date"`
 		AutoRenewal        bool   `json:"auto_renewal"`
 		MaturityInstruction string `json:"maturity_instruction"`
+		// Profit-split percentages (0-100, must sum to 100). Defaults to the
+		// portfolio's configured split when both are omitted.
+		ClientSharePercentage string `json:"client_share_percentage"`
+		SIBKSharePercentage   string `json:"sibk_share_percentage"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -148,6 +165,26 @@ func CreateFixedDepositHandler(c *gin.Context) {
 		maturityInstruction = "PAY_TO_CASH"
 	}
 
+	// Default to the portfolio's configured split when the request omits both.
+	clientShare := portfolio.ClientSharePercentage
+	sibkShare := portfolio.SIBKSharePercentage
+	if body.ClientSharePercentage != "" || body.SIBKSharePercentage != "" {
+		clientShare, err = decimal.NewFromString(body.ClientSharePercentage)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid client_share_percentage"})
+			return
+		}
+		sibkShare, err = decimal.NewFromString(body.SIBKSharePercentage)
+		if err != nil {
+			c.JSON(400, gin.H{"error": "Invalid sibk_share_percentage"})
+			return
+		}
+	}
+	if !clientShare.Add(sibkShare).Equal(decimal.NewFromInt(100)) {
+		c.JSON(400, gin.H{"error": "client_share_percentage and sibk_share_percentage must sum to 100"})
+		return
+	}
+
 	fixedDeposit := models.FixedDeposit{
 		PortfolioID:            portfolioID,
 		BankID:                 bankID,
@@ -166,6 +203,8 @@ func CreateFixedDepositHandler(c *gin.Context) {
 		ExpectedMaturityAmount: expectedMaturityAmount,
 		AutoRenewal:            body.AutoRenewal,
 		MaturityInstruction:    maturityInstruction,
+		ClientSharePercentage:  clientShare,
+		SIBKSharePercentage:    sibkShare,
 		Status:                 helpers.StatusPending,
 		ApprovalStatus:         helpers.ApprovalPending,
 		Portfolio: 		        portfolio,
@@ -183,6 +222,55 @@ func CreateFixedDepositHandler(c *gin.Context) {
 
 	c.JSON(201, gin.H{
 		"message":       "Fixed deposit placement created successfully",
+		"fixed_deposit": fixedDeposit,
+	})
+}
+
+// GetFixedDepositsHandler lists all fixed deposit placements.
+// @Summary      List fixed deposits
+// @Description  Returns every fixed deposit placement with its portfolio and bank
+// @Tags         fixed-deposits
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Success      200  {object}  map[string]any
+// @Router       /api/getfixeddeposits [get]
+func GetFixedDepositsHandler(c *gin.Context) {
+	var fixedDeposits []models.FixedDeposit
+	initializers.DB.Preload("Portfolio.Client").Preload("Portfolio.CustodianBank").Preload("Bank").
+		Order("placement_date desc").Find(&fixedDeposits)
+
+	c.JSON(200, gin.H{
+		"fixed_deposits": fixedDeposits,
+	})
+}
+
+// GetFixedDepositHandler returns a single fixed deposit placement by id.
+// @Summary      Get fixed deposit
+// @Description  Returns a single fixed deposit placement with its portfolio and bank
+// @Tags         fixed-deposits
+// @Produce      json
+// @Security     ApiKeyAuth
+// @Param        id   path      string  true  "Fixed Deposit ID"
+// @Success      200  {object}  map[string]any
+// @Failure      400  {object}  map[string]any
+// @Failure      404  {object}  map[string]any
+// @Router       /api/getfixeddeposit/{id} [get]
+func GetFixedDepositHandler(c *gin.Context) {
+	fixedDepositID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(400, gin.H{"error": "Invalid fixed deposit id"})
+		return
+	}
+
+	var fixedDeposit models.FixedDeposit
+	initializers.DB.Preload("Portfolio.Client").Preload("Portfolio.CustodianBank").Preload("Bank").
+		First(&fixedDeposit, "id = ?", fixedDepositID)
+	if fixedDeposit.ID == uuid.Nil {
+		c.JSON(404, gin.H{"error": "Fixed deposit not found"})
+		return
+	}
+
+	c.JSON(200, gin.H{
 		"fixed_deposit": fixedDeposit,
 	})
 }

@@ -13,9 +13,8 @@ import (
 var DB *gorm.DB
 
 func LoadEnvVariables() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("Error loading .env file")
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env file found, relying on environment variables")
 	}
 }
 func ConnectToDatabase() {
@@ -23,6 +22,12 @@ func ConnectToDatabase() {
 	dsn := os.Getenv("DATABASE_URL")
 	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{
 		DisableForeignKeyConstraintWhenMigrating: true,
+		// Lets a unique-constraint violation (e.g. a race between two
+		// concurrent accrual/custody-fee billing runs) surface as the
+		// portable gorm.ErrDuplicatedKey instead of a raw driver error, so
+		// callers can treat "someone already billed this period" as a
+		// no-op rather than a hard failure.
+		TranslateError: true,
 	})
 	if err != nil {
 		log.Fatal("Failed to connect to database! " + err.Error())
@@ -41,7 +46,18 @@ func AutoMigrate(){
 		&models.FixedDeposit{},
 		&models.FixedDepositTransaction{},
 		&models.FixedDepositAccrual{},
+		&models.FixedDepositCustodyFee{},
 		&models.FixedDepositInstruction{},
+		&models.Sukuk{},
+		&models.SukukAccrual{},
+		&models.SukukCustodyFee{},
+		&models.SukukTransaction{},
+		&models.SpecialFund{},
+		&models.SpecialFundSubscription{},
+		&models.SpecialFundNAVEntry{},
+		&models.SpecialFundAccrual{},
+		&models.SpecialFundCustodyFee{},
+		&models.SpecialFundTransaction{},
 		&models.ChartOfAccount{},
 		&models.AccountingPeriod{},
 		&models.JournalEntry{},

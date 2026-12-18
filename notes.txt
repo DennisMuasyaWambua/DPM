@@ -1,0 +1,4 @@
+- Frontend: http://172.17.0.100:3002
+- Backend API: http://172.17.0.100:8082 (Swagger UI at http://172.17.0.100:8082/swagger/index.html)
+
+If you'd pushed to test instead, it'd be :3003 (frontend) and :8092 (backend).

@@ -9,6 +9,17 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// SignUpHandler registers a new user.
+// @Summary      Sign up
+// @Description  Creates a new user account
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      object{name=string,email=string,password=string}  true  "Sign up details"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      500   {object}  map[string]any
+// @Router       /signup [post]
 func SignUpHandler(c *gin.Context) {
 
 	var body struct{
@@ -52,6 +63,18 @@ func SignUpHandler(c *gin.Context) {
 
 }
 
+// LoginHandler authenticates a user and returns a JWT.
+// @Summary      Login
+// @Description  Authenticates a user by email and password, returns a JWT
+// @Tags         auth
+// @Accept       json
+// @Produce      json
+// @Param        body  body      object{email=string,password=string}  true  "Login credentials"
+// @Success      200   {object}  map[string]any
+// @Failure      400   {object}  map[string]any
+// @Failure      401   {object}  map[string]any
+// @Failure      404   {object}  map[string]any
+// @Router       /login [post]
 func LoginHandler(c *gin.Context) {
 	// read email and password from request body
 	var body struct {
