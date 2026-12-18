@@ -568,6 +568,7 @@ export function AccrualsPage({
                                   <th className="num-col">Days</th>
                                   <th className="num-col">Monthly accrued</th>
                                   <th className="num-col">Cumulative accrued</th>
+                                  <th className="num-col">WHT</th>
                                   <th className="num-col">Custody fee</th>
                                   <th className="num-col">Net accrued</th>
                                   <th>Status</th>
@@ -588,8 +589,9 @@ export function AccrualsPage({
                                   const statusClass = isReceived ? "status-active" : hasLedgerRow ? "status-accruing" : ""
                                   const rowClickable = Boolean(journalEntryId)
                                   const accruedProfit = toNumber(getField(row, "accrued_profit"))
+                                  const whtAmount = toNumber(getField(row, "wht_amount"))
                                   const custodyFee = toNumber(getField(row, "custody_fee_total"))
-                                  const netAccrued = accruedProfit - custodyFee
+                                  const netAccrued = accruedProfit - whtAmount - custodyFee
                                   return (
                                     <tr
                                       key={getId(row) || idx}
@@ -615,6 +617,7 @@ export function AccrualsPage({
                                       <td className="num-col">{displayValue(getField(row, "day_count"))}</td>
                                       <td className="num-col">{formatAmount(accruedProfit)}</td>
                                       <td className="num-col">{formatAmount(getField(row, "cumulative_profit"))}</td>
+                                      <td className="num-col">{formatAmount(whtAmount)}</td>
                                       <td className="num-col">{formatAmount(custodyFee)}</td>
                                       <td className="num-col">{formatAmount(netAccrued)}</td>
                                       <td>
@@ -639,12 +642,19 @@ export function AccrualsPage({
                                     Cumulative {formatAmount(Math.max(...scheduleRows.map((row) => toNumber(getField(row, "cumulative_profit"))), 0))}
                                   </td>
                                   <td className="num-col">
+                                    {formatAmount(scheduleRows.reduce((sum, row) => sum + toNumber(getField(row, "wht_amount")), 0))}
+                                  </td>
+                                  <td className="num-col">
                                     {formatAmount(scheduleRows.reduce((sum, row) => sum + toNumber(getField(row, "custody_fee_total")), 0))}
                                   </td>
                                   <td className="num-col">
                                     {formatAmount(
                                       scheduleRows.reduce(
-                                        (sum, row) => sum + (toNumber(getField(row, "accrued_profit")) - toNumber(getField(row, "custody_fee_total"))),
+                                        (sum, row) =>
+                                          sum +
+                                          (toNumber(getField(row, "accrued_profit")) -
+                                            toNumber(getField(row, "wht_amount")) -
+                                            toNumber(getField(row, "custody_fee_total"))),
                                         0
                                       )
                                     )}
